@@ -194,3 +194,25 @@ def test_export_png_long_names_wrap(games):
 def test_page_export_buttons():
     at = run()
     assert at.code and "Plat principal" in at.code[0].value
+
+
+def test_export_themes_change_colors(games):
+    import io
+    from PIL import Image
+    from menu_export import TEMES, render_png
+
+    menu = build_menu(games, minuts=120, jugadors=2)
+    fons = set()
+    for nom, tema in TEMES.items():
+        img = Image.open(io.BytesIO(render_png(menu, 2, "Qualsevol", tema=nom))).convert("RGB")
+        fons.add(img.getpixel((10, 10)))
+        assert img.getpixel((10, 10)) == Image.new("RGB", (1, 1), tema.fons).getpixel((0, 0))
+    assert len(fons) == len(TEMES)
+
+
+def test_page_theme_selector():
+    at = run()
+    radio = next(r for r in at.radio if "Estil" in r.label)
+    for tema in radio.options:
+        radio.set_value(tema).run()
+        assert not at.exception, tema

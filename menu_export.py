@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+from dataclasses import dataclass
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -10,9 +11,26 @@ from utils import ACCENT
 
 AMPLADA = 1080
 MARGE = 90
-FONS = "#FBF5EA"
-TINTA = "#2B2118"
-SUAU = "#7A6A58"
+
+
+@dataclass(frozen=True)
+class Tema:
+    fons: str
+    tinta: str      # títols i noms de jocs
+    suau: str       # subtítols i detalls
+    accent: str     # seccions i ornaments
+    marc: str       # marc exterior
+    lletra: str = "serif"  # "serif" o "sans"
+
+
+TEMES = {
+    "Carta clàssica": Tema("#FBF5EA", "#2B2118", "#7A6A58", ACCENT, "#2B2118"),
+    "Clar": Tema("#FFFFFF", "#1F2328", "#6B7280", ACCENT, "#E5E7EB", "sans"),
+    "Fosc": Tema("#17171C", "#F4F1EA", "#A8A29E", "#F0954F", "#3A3A44", "sans"),
+    "Pissarra": Tema("#2E4A3B", "#F5F3E7", "#C9D6C3", "#F2D16B", "#8B6B47"),
+    "Taverna": Tema("#3B2417", "#F6E7C8", "#CDB592", "#D9A441", "#D9A441"),
+}
+TEMA_PER_DEFECTE = "Carta clàssica"
 
 # Noms de secció sense emojis (les fonts de la imatge no en tenen)
 SECCIONS = {APERITIU: "APERITIU", PRINCIPAL: "PLAT PRINCIPAL", POSTRES: "POSTRES"}
@@ -22,6 +40,8 @@ _FONTS = {
               "/Library/Fonts/Georgia.ttf", "C:/Windows/Fonts/georgia.ttf"],
     "serif-bold": ["DejaVuSerif-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
                    "/Library/Fonts/Georgia Bold.ttf", "C:/Windows/Fonts/georgiab.ttf"],
+    "sans-bold": ["DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                  "/Library/Fonts/Arial Bold.ttf", "C:/Windows/Fonts/arialbd.ttf"],
     "sans": ["DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
              "/Library/Fonts/Arial.ttf", "C:/Windows/Fonts/arial.ttf"],
 }
@@ -79,14 +99,18 @@ def subtitol(jugadors: int, minuts: int, complexitat: str) -> str:
     return f"{jugadors} jugadors  ·  {temps}  ·  complexitat {complexitat.lower()}"
 
 
-def render_png(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú de la sessió") -> bytes:
+def render_png(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú de la sessió",
+               tema: str | Tema = TEMA_PER_DEFECTE) -> bytes:
     """Imatge PNG (1080 px d'amplada) del menú, llesta per compartir."""
-    f_titol = _font("serif-bold", 76)
-    f_sub = _font("serif", 30)
+    t = TEMES[tema] if isinstance(tema, str) else tema
+    FONS, TINTA, SUAU, ACCENT = t.fons, t.tinta, t.suau, t.accent
+    lletra, negreta = t.lletra, f"{t.lletra}-bold"
+    f_titol = _font(negreta, 76)
+    f_sub = _font(lletra, 30)
     f_seccio = _font("sans", 26)
-    f_joc = _font("serif-bold", 50)
-    f_det = _font("serif", 28)
-    f_peu = _font("serif", 26)
+    f_joc = _font(negreta, 50)
+    f_det = _font(lletra, 28)
+    f_peu = _font(lletra, 26)
     util = AMPLADA - 2 * MARGE - 40
 
     # Primer es calcula l'alçada amb un llenç provisional
@@ -106,7 +130,7 @@ def render_png(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú 
     peu = f"Temps previst {menu.minuts_totals} min (amb explicacions)  ·  lliure {menu.minuts_lliures} min"
     for linia in _wrap(mesura, peu, f_peu, util):
         blocs.append(("text", linia, f_peu, SUAU, 8))
-    blocs.append(("text", "Bon profit i bones partides!", _font("serif-bold", 30), TINTA, 0))
+    blocs.append(("text", "Bon profit i bones partides!", _font(negreta, 30), TINTA, 0))
 
     def alcada(b):
         tipus, text, font, _, espai = b
@@ -122,7 +146,7 @@ def render_png(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú 
     d = ImageDraw.Draw(img)
 
     # Marc doble
-    d.rectangle([30, 30, AMPLADA - 31, alt - 31], outline=TINTA, width=4)
+    d.rectangle([30, 30, AMPLADA - 31, alt - 31], outline=t.marc, width=4)
     d.rectangle([44, 44, AMPLADA - 45, alt - 45], outline=ACCENT, width=2)
 
     y = MARGE + 20

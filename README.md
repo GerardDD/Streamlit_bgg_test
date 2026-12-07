@@ -21,7 +21,7 @@ La pàgina **Menu sessio** (`pages/Menu_sessio.py`) proposa quins jocs de la col
 
 Es reserva un temps d'explicació per joc, es poden prioritzar els jocs per estrenar, treure'n alguns i demanar una altra proposta amb 🎲. La lògica és a `session_menu.py` i fa servir el mateix `pages/collection.csv` que descarrega `scripts/download_bgg_data.py` (o el CSV pujat a la pàgina principal).
 
-El menú es pot compartir: es descarrega com a imatge PNG amb estil de carta de restaurant (`menu_export.py`) o com a text amb format de WhatsApp per copiar i enganxar. La imatge fa servir la font DejaVu Serif, que `packages.txt` instal·la a Streamlit Community Cloud.
+El menú es pot compartir: es descarrega com a imatge PNG (`menu_export.py`) amb cinc estils a triar (carta clàssica, clar, fosc, pissarra i taverna) o com a text amb format de WhatsApp per copiar i enganxar. La imatge fa servir la font DejaVu Serif, que `packages.txt` instal·la a Streamlit Community Cloud.
 
 ## Fonts de dades
 

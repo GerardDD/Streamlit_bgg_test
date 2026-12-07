@@ -1,6 +1,6 @@
 import streamlit as st
 
-from menu_export import render_png, to_text
+from menu_export import TEMA_PER_DEFECTE, TEMES, render_png, to_text
 from session_menu import COMPLEXITATS, build_menu, prepare_games
 from utils import (
     COLLECTION_CSV,
@@ -98,10 +98,14 @@ st.caption(
 # ------------------------------------------------------------------ exportar
 
 st.subheader("📤 Compartir el menú")
+tema = st.radio("🎨 Estil de la imatge", list(TEMES), index=list(TEMES).index(TEMA_PER_DEFECTE), horizontal=True)
+imatge = render_png(menu, int(jugadors), complexitat, tema=tema)
+with st.expander("👀 Previsualitzar la imatge"):
+    st.image(imatge, width="stretch")
 c1, c2 = st.columns(2)
 c1.download_button(
     "🖼️ Descarregar imatge (PNG)",
-    data=render_png(menu, int(jugadors), complexitat),
+    data=imatge,
     file_name="menu_sessio.png",
     mime="image/png",
     width="stretch",
