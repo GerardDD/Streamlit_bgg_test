@@ -60,6 +60,10 @@ PLAYS_COLUMNS = [
     "Play ID", "Game ID", "Name", "Expansion", "Date", "Plays", "Location", "Duration",
     "Incomplete", "Report", "Count", "Players", "Winner",
 ]
+# Estadístiques globals de BGG que canvien gairebé cada dia encara que la
+# col·lecció sigui la mateixa. Si només canvien aquestes, no es reescriu el CSV
+# (i el workflow no fa commit); s'actualitzen el proper cop que hi hagi un canvi real.
+VOLATILE_COLLECTION_COLUMNS = ["numowned", "average", "baverage", "rank", "avgweight"]
 STATUS_FIELDS = [
     "own", "fortrade", "want", "wanttobuy", "wanttoplay", "prevowned", "preordered",
     "wishlist", "wishlistpriority",
@@ -181,8 +185,25 @@ def parse_plays(xml_content: bytes) -> tuple[int, list[dict]]:
     return total, rows
 
 
-def write_csv(rows: list[dict], columns: list[str], path: Path, quote_all: bool) -> bool:
-    """Escriu el CSV i retorna True si el contingut ha canviat."""
+def _same_ignoring(new: str, old: str, ignore: list[str]) -> bool:
+    """True si els dos CSV només difereixen a les columnes `ignore`."""
+    from io import StringIO
+
+    a = pd.read_csv(StringIO(new), dtype=str, keep_default_na=False)
+    b = pd.read_csv(StringIO(old), dtype=str, keep_default_na=False)
+    if list(a.columns) != list(b.columns) or len(a) != len(b):
+        return False
+    keep = [c for c in a.columns if c not in ignore]
+    return a[keep].equals(b[keep])
+
+
+def write_csv(rows: list[dict], columns: list[str], path: Path, quote_all: bool,
+              ignore_columns: list[str] | None = None) -> bool:
+    """Escriu el CSV i retorna True si el contingut ha canviat.
+
+    Si es passa `ignore_columns` i el fitxer existent només difereix en aquestes
+    columnes, no es reescriu i retorna False.
+    """
     df = pd.DataFrame(rows, columns=columns)
     if quote_all:  # com l'exportació de BGG: capçalera sense cometes i valors entre cometes
         new = ",".join(columns) + "\n" + df.to_csv(index=False, header=False, quoting=csv.QUOTE_ALL)
@@ -190,6 +211,8 @@ def write_csv(rows: list[dict], columns: list[str], path: Path, quote_all: bool)
         new = df.to_csv(index=False)
     old = path.read_text(encoding="utf-8") if path.exists() else None
     if new == old:
+        return False
+    if old is not None and ignore_columns and _same_ignoring(new, old, ignore_columns):
         return False
     path.write_text(new, encoding="utf-8")
     return True
@@ -266,7 +289,8 @@ def main(argv=None) -> int:
             if not rows:
                 print("ERROR: BGG ha retornat una col·lecció buida; no es sobreescriu el CSV.", file=sys.stderr)
                 return 1
-            changed = write_csv(rows, COLLECTION_COLUMNS, COLLECTION_CSV, quote_all=True)
+            changed = write_csv(rows, COLLECTION_COLUMNS, COLLECTION_CSV, quote_all=True,
+                                ignore_columns=VOLATILE_COLLECTION_COLUMNS)
             print(f"  {len(rows)} jocs · {'actualitzat' if changed else 'sense canvis'}: {COLLECTION_CSV.name}")
 
         if args.only in (None, "plays"):

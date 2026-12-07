@@ -200,3 +200,26 @@ def test_main_does_not_overwrite_with_empty_plays(tmp_path, monkeypatch):
     monkeypatch.setattr(dl.time, "sleep", no_sleep)
     assert dl.main(["--only", "plays"]) == 1
     assert path.read_text(encoding="utf-8") == "vell"
+
+
+def test_write_csv_ignores_volatile_collection_stats(tmp_path):
+    rows = dl.parse_collection(COLLECTION_XML, "standalone")
+    path = tmp_path / "collection.csv"
+    kw = dict(quote_all=True, ignore_columns=dl.VOLATILE_COLLECTION_COLUMNS)
+    assert dl.write_csv(rows, dl.COLLECTION_COLUMNS, path, **kw)
+    before = path.read_text(encoding="utf-8")
+
+    # Només canvien estadístiques globals de BGG → no es reescriu
+    soroll = [{**r, "numowned": "99999", "average": "1.23", "baverage": "4.56", "rank": "7",
+               "avgweight": "3.21"} for r in rows]
+    assert not dl.write_csv(soroll, dl.COLLECTION_COLUMNS, path, **kw)
+    assert path.read_text(encoding="utf-8") == before
+
+    # Un canvi real (nota personal) sí que es desa, amb les estadístiques noves
+    real = [{**soroll[0], "rating": "9"}] + soroll[1:]
+    assert dl.write_csv(real, dl.COLLECTION_COLUMNS, path, **kw)
+    df = pd.read_csv(path)
+    assert df.loc[0, "rating"] == 9 and df.loc[0, "numowned"] == 99999
+
+    # Un joc nou també
+    assert dl.write_csv(real[:1], dl.COLLECTION_COLUMNS, path, **kw)

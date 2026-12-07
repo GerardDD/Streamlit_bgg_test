@@ -141,3 +141,20 @@ def test_page_uploaded_collection_no_match():
     at = run({UPLOADED_COLLECTION_KEY: {"name": "meu.csv", "data": csv.encode()}})
     at.number_input[0].set_value(8).run()
     assert at.warning and "8 jugadors" in at.warning[0].value
+
+
+def test_prepare_dedups_same_game_with_other_name():
+    from io import StringIO
+    extra = [
+        "Forest Shuffle,391163,1,standalone,2,5,60,2.2,8,8,1,Cartes",
+        "Embosca't,391163,1,standalone,2,5,60,2.2,8,8,4,Cartes",
+        "Carcassonne,822,1,standalone,2,5,45,1.9,7,7,0,Losetas",
+        "Carcassonne,822,1,standalone,2,5,45,1.9,7,7,0,Losetas",
+    ]
+    df = pd.read_csv(StringIO(COLS + "\n" + "\n".join(ROWS + extra) + "\n"))
+    games = prepare_games(df)
+    assert games["objectid"].is_unique
+    assert "Embosca't" in set(games["nom"]) and "Forest Shuffle" not in set(games["nom"])
+    assert (games["nom"] == "Carcassonne").sum() == 1
+    # L'ordre de la col·lecció es manté
+    assert list(games["nom"][:7]) == list(prepare_games(raw())["nom"])

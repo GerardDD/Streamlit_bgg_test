@@ -68,6 +68,8 @@ def prepare_games(raw: pd.DataFrame) -> pd.DataFrame:
     """Normalitza la col·lecció (CSV de BGG) en les columnes que fa servir el menú.
 
     Només jocs en propietat (si hi ha la columna `own`) i sense expansions.
+    Un mateix joc pot sortir diversos cops a la col·lecció de BGG (edicions en
+    llengües diferents, amb un altre nom): se'n deixa un per `objectid`, el més jugat.
     """
     df = raw.copy()
     if "own" in df.columns:
@@ -96,7 +98,17 @@ def prepare_games(raw: pd.DataFrame) -> pd.DataFrame:
     out["max_jugadors"] = out["max_jugadors"].where(out["max_jugadors"] > 0, 99)
     out["nota"] = out["nota"].fillna(out["nota"].median() if out["nota"].notna().any() else 6.0)
     out = out[out["minuts"].notna() & (out["minuts"] > 0)]
-    return out.drop_duplicates(subset=["nom"]).reset_index(drop=True)
+    return _dedup(out)
+
+
+def _dedup(out: pd.DataFrame) -> pd.DataFrame:
+    """Un joc per `objectid` (el més jugat) i, si no n'hi ha, per nom; manté l'ordre original."""
+    ordre = out.sort_values("partides", ascending=False, kind="stable")
+    amb_id = ordre["objectid"].notna()
+    repetit = amb_id & ordre["objectid"].duplicated()
+    ordre = ordre[~repetit]
+    ordre = ordre[~ordre["nom"].duplicated()]
+    return out.loc[out.index.isin(ordre.index)].reset_index(drop=True)
 
 
 def _puntuacio(df: pd.DataFrame, prioritzar_nous: bool, rng, varietat: float) -> pd.Series:
