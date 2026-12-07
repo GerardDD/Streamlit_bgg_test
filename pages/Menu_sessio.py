@@ -1,5 +1,6 @@
 import streamlit as st
 
+from menu_export import render_png, to_text
 from session_menu import COMPLEXITATS, build_menu, prepare_games
 from utils import (
     COLLECTION_CSV,
@@ -93,3 +94,25 @@ st.caption(
     f"{menu.candidats} jocs de la col·lecció encaixen amb {int(jugadors)} jugadors i el temps disponible. "
     "La durada de cada joc és la de BGG; el temps previst hi suma l'explicació i preparació."
 )
+
+# ------------------------------------------------------------------ exportar
+
+st.subheader("📤 Compartir el menú")
+c1, c2 = st.columns(2)
+c1.download_button(
+    "🖼️ Descarregar imatge (PNG)",
+    data=render_png(menu, int(jugadors), complexitat),
+    file_name="menu_sessio.png",
+    mime="image/png",
+    width="stretch",
+)
+text_menu = to_text(menu, int(jugadors), complexitat)
+c2.download_button(
+    "📝 Descarregar text",
+    data=text_menu,
+    file_name="menu_sessio.txt",
+    mime="text/plain",
+    width="stretch",
+)
+st.caption("Text per enganxar a WhatsApp (botó de copiar a la cantonada):")
+st.code(text_menu, language=None)

@@ -158,3 +158,39 @@ def test_prepare_dedups_same_game_with_other_name():
     assert (games["nom"] == "Carcassonne").sum() == 1
     # L'ordre de la col·lecció es manté
     assert list(games["nom"][:7]) == list(prepare_games(raw())["nom"])
+
+
+# ------------------------------------------------------------------ exportar
+
+def test_export_png_and_text(games):
+    import io
+    from PIL import Image
+    from menu_export import render_png, to_text
+
+    menu = build_menu(games, minuts=180, jugadors=4, complexitat="Mitjà")
+    img = Image.open(io.BytesIO(render_png(menu, 4, "Mitjà")))
+    assert img.format == "PNG" and img.width == 1080 and img.height > 600
+
+    text = to_text(menu, 4, "Mitjà")
+    assert "4 jugadors · 3 h · complexitat mitjà" in text
+    for nom in menu.plats["nom"]:
+        assert nom in text
+    assert PRINCIPAL in text
+
+
+def test_export_png_long_names_wrap(games):
+    import io
+    from PIL import Image
+    from menu_export import render_png
+
+    llarg = games.assign(nom=games["nom"] + " amb un subtítol molt i molt llarg que no hi cap")
+    menu = build_menu(llarg, minuts=120, jugadors=2)
+    curt = build_menu(games, minuts=120, jugadors=2)
+    h_llarg = Image.open(io.BytesIO(render_png(menu, 2, "Qualsevol"))).height
+    h_curt = Image.open(io.BytesIO(render_png(curt, 2, "Qualsevol"))).height
+    assert h_llarg > h_curt
+
+
+def test_page_export_buttons():
+    at = run()
+    assert at.code and "Plat principal" in at.code[0].value

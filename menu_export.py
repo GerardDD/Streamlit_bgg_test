@@ -1,0 +1,159 @@
+"""Exportar el menú de la sessió: imatge PNG estil carta de restaurant i text per WhatsApp."""
+from __future__ import annotations
+
+import io
+
+from PIL import Image, ImageDraw, ImageFont
+
+from session_menu import APERITIU, POSTRES, PRINCIPAL, Menu
+from utils import ACCENT
+
+AMPLADA = 1080
+MARGE = 90
+FONS = "#FBF5EA"
+TINTA = "#2B2118"
+SUAU = "#7A6A58"
+
+# Noms de secció sense emojis (les fonts de la imatge no en tenen)
+SECCIONS = {APERITIU: "APERITIU", PRINCIPAL: "PLAT PRINCIPAL", POSTRES: "POSTRES"}
+
+_FONTS = {
+    "serif": ["DejaVuSerif.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+              "/Library/Fonts/Georgia.ttf", "C:/Windows/Fonts/georgia.ttf"],
+    "serif-bold": ["DejaVuSerif-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+                   "/Library/Fonts/Georgia Bold.ttf", "C:/Windows/Fonts/georgiab.ttf"],
+    "sans": ["DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+             "/Library/Fonts/Arial.ttf", "C:/Windows/Fonts/arial.ttf"],
+}
+
+
+def _font(kind: str, size: int):
+    for cand in _FONTS[kind]:
+        try:
+            return ImageFont.truetype(cand, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size=size)  # font inclosa a Pillow
+
+
+def _fmt_pes(pes) -> str:
+    return f"{pes:.1f}".replace(".", ",") if pes == pes else "—"
+
+
+def _detalls(plat) -> str:
+    parts = [f"{int(plat['minuts'])} min", f"pes {_fmt_pes(plat['pes'])}"]
+    if plat.get("mecanica") and plat["mecanica"] != "No informat":
+        parts.append(str(plat["mecanica"]))
+    if plat.get("partides") == 0:
+        parts.append("per estrenar!")
+    return "  ·  ".join(parts)
+
+
+def _wrap(draw, text: str, font, amplada: int) -> list[str]:
+    linies, actual = [], ""
+    for paraula in text.split():
+        prova = f"{actual} {paraula}".strip()
+        if draw.textlength(prova, font=font) <= amplada or not actual:
+            actual = prova
+        else:
+            linies.append(actual)
+            actual = paraula
+    return linies + [actual] if actual else linies
+
+
+def _seccions(menu: Menu):
+    """[(títol de secció, [plats])] agrupant els plats consecutius de la mateixa secció."""
+    out = []
+    for _, plat in menu.plats.iterrows():
+        titol = SECCIONS.get(plat["plat"], str(plat["plat"]))
+        if out and out[-1][0] == titol:
+            out[-1][1].append(plat)
+        else:
+            out.append((titol, [plat]))
+    return out
+
+
+def subtitol(jugadors: int, minuts: int, complexitat: str) -> str:
+    h, m = divmod(int(minuts), 60)
+    temps = f"{h} h {m:02d} min" if h and m else (f"{h} h" if h else f"{m} min")
+    return f"{jugadors} jugadors  ·  {temps}  ·  complexitat {complexitat.lower()}"
+
+
+def render_png(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú de la sessió") -> bytes:
+    """Imatge PNG (1080 px d'amplada) del menú, llesta per compartir."""
+    f_titol = _font("serif-bold", 76)
+    f_sub = _font("serif", 30)
+    f_seccio = _font("sans", 26)
+    f_joc = _font("serif-bold", 50)
+    f_det = _font("serif", 28)
+    f_peu = _font("serif", 26)
+    util = AMPLADA - 2 * MARGE - 40
+
+    # Primer es calcula l'alçada amb un llenç provisional
+    mesura = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    blocs = []  # (tipus, text, font, color, espai_després)
+    blocs.append(("text", titol, f_titol, TINTA, 18))
+    blocs.append(("text", subtitol(jugadors, menu.minuts_disponibles, complexitat), f_sub, SUAU, 40))
+    blocs.append(("linia", None, None, ACCENT, 50))
+    for nom_seccio, plats in _seccions(menu):
+        blocs.append(("text", "  ".join(nom_seccio), f_seccio, ACCENT, 22))
+        for plat in plats:
+            for linia in _wrap(mesura, str(plat["nom"]), f_joc, util):
+                blocs.append(("text", linia, f_joc, TINTA, 10))
+            blocs.append(("text", _detalls(plat), f_det, SUAU, 34))
+        blocs.append(("espai", None, None, None, 26))
+    blocs.append(("linia", None, None, ACCENT, 34))
+    peu = f"Temps previst {menu.minuts_totals} min (amb explicacions)  ·  lliure {menu.minuts_lliures} min"
+    for linia in _wrap(mesura, peu, f_peu, util):
+        blocs.append(("text", linia, f_peu, SUAU, 8))
+    blocs.append(("text", "Bon profit i bones partides!", _font("serif-bold", 30), TINTA, 0))
+
+    def alcada(b):
+        tipus, text, font, _, espai = b
+        if tipus == "text":
+            l, t, r, bot = mesura.textbbox((0, 0), text, font=font)
+            return bot + espai
+        if tipus == "linia":
+            return 4 + espai
+        return espai
+
+    alt = 2 * MARGE + 40 + sum(alcada(b) for b in blocs)
+    img = Image.new("RGB", (AMPLADA, int(alt)), FONS)
+    d = ImageDraw.Draw(img)
+
+    # Marc doble
+    d.rectangle([30, 30, AMPLADA - 31, alt - 31], outline=TINTA, width=4)
+    d.rectangle([44, 44, AMPLADA - 45, alt - 45], outline=ACCENT, width=2)
+
+    y = MARGE + 20
+    for b in blocs:
+        tipus, text, font, color, espai = b
+        if tipus == "text":
+            w = d.textlength(text, font=font)
+            d.text(((AMPLADA - w) / 2, y), text, font=font, fill=color)
+        elif tipus == "linia":
+            cx = AMPLADA / 2
+            d.line([cx - 180, y + 2, cx - 20, y + 2], fill=color, width=3)
+            d.ellipse([cx - 8, y - 6, cx + 8, y + 10], fill=color)
+            d.line([cx + 20, y + 2, cx + 180, y + 2], fill=color, width=3)
+        y += alcada(b)
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
+def to_text(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú de la sessió") -> str:
+    """Text amb format de WhatsApp (*negreta*, _cursiva_) per enganxar al xat."""
+    linies = [f"🍽️ *{titol}*", f"_{subtitol(jugadors, menu.minuts_disponibles, complexitat).replace('  ·  ', ' · ')}_", ""]
+    seccio_anterior = None
+    for _, plat in menu.plats.iterrows():
+        if plat["plat"] != seccio_anterior:
+            if seccio_anterior is not None:
+                linies.append("")
+            linies.append(f"*{plat['plat']}*")
+            seccio_anterior = plat["plat"]
+        linies.append(f"• {plat['nom']} ({_detalls(plat).replace('  ·  ', ' · ')})")
+    linies += ["", f"⏱️ Temps previst: {menu.minuts_totals} min · lliure: {menu.minuts_lliures} min"]
+    return "\n".join(linies)
+
