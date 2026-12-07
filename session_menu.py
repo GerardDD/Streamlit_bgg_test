@@ -26,8 +26,11 @@ COMPLEXITATS = {
     "Qualsevol": (1.0, 5.0),
     # Creixent: de més lleuger a més pesat; el rang és el del joc final (el cim)
     "Creixent": (2.5, 5.0),
+    # Llarg → curt: primer el joc llarg (de qualsevol pes) i després jocs cada cop més curts
+    "Llarg → curt": (1.0, 5.0),
 }
 CREIXENT = "Creixent"
+LLARG_A_CURT = "Llarg → curt"
 
 APERITIU = "🥗 Aperitiu"
 PRINCIPAL = "🍖 Plat principal"
@@ -37,6 +40,11 @@ PUJADA = "🧗 Pujada"
 CIM = "🏔️ Cim"
 # En complexitat creixent, dos jocs amb pesos més propers que això es consideren del mateix nivell
 SALT_PES_CREIXENT = 0.4
+LLARGA = "⏳ Partida llarga"
+MITJANA = "⏱️ Partida mitjana"
+CURTA = "⚡ Per tancar"
+# En llarg → curt, dos jocs amb durades més properes que això es consideren de la mateixa durada
+SALT_MINUTS_DECREIXENT = 10
 
 # Els jocs d'aperitiu i postres no passen d'aquest pes (ni del pes del plat principal)
 PES_MAX_ACOMPANYAMENT = 2.2
@@ -151,6 +159,7 @@ def build_menu(
     """
     lo, hi = COMPLEXITATS[complexitat] if isinstance(complexitat, str) else complexitat
     creixent = complexitat == CREIXENT
+    decreixent = complexitat == LLARG_A_CURT
     rng = np.random.default_rng(llavor)
     var = varietat if llavor is not None else 0.0
     avisos: list[str] = []
@@ -190,14 +199,18 @@ def build_menu(
 
     # 2) Acompanyaments: lleugers i amb mecàniques diferents, mentre hi hagi temps.
     #    En complexitat creixent poden arribar fins al pes del cim, i es busquen pesos variats.
-    sostre = 5.0 if creixent else PES_MAX_ACOMPANYAMENT
-    pes_max = min(sostre, principal["pes"]) if pd.notna(principal["pes"]) else sostre
+    #    En llarg → curt poden tenir qualsevol pes, però han de ser més curts que el primer.
+    sostre = 5.0 if (creixent or decreixent) else PES_MAX_ACOMPANYAMENT
+    pes_max = min(sostre, principal["pes"]) if pd.notna(principal["pes"]) and not decreixent else sostre
+    durada_max = principal["minuts"] - 1 if decreixent else np.inf
+    durades = [principal["minuts"]]
     pesos = [principal["pes"]]
     while len(escollits) < max_jocs:
         opcions = pool[
             ~pool.index.isin(escollits)
             & (pool["minuts"] + minuts_preparacio <= restant)
             & (pool["pes"].fillna(pes_max) <= pes_max)
+            & (pool["minuts"] <= durada_max)
         ]
         if opcions.empty:
             break
@@ -206,12 +219,18 @@ def build_menu(
             dist = np.array([np.nanmin(np.abs(np.array(pesos, dtype=float) - x)) if x == x else 0.0
                              for x in opcions["pes"]])
             p = p - np.where(dist < SALT_PES_CREIXENT, 1.5, 0.0)
+        if decreixent:
+            dist = np.array([min(abs(d - x) for d in durades) for x in opcions["minuts"]])
+            p = p - np.where(dist < SALT_MINUTS_DECREIXENT, 1.5, 0.0)
         tria = opcions.loc[p.idxmax()]
         escollits.append(tria.name)
         pesos.append(tria["pes"])
+        durades.append(tria["minuts"])
         mecaniques.add(tria["mecanica"])
         restant -= tria["minuts"] + minuts_preparacio
 
+    if decreixent:
+        return _menu_llarg_a_curt(pool, principal, escollits[1:], minuts, minuts_preparacio, candidats, avisos)
     if creixent:
         return _menu_creixent(pool, principal, escollits[1:], minuts, minuts_preparacio, candidats, avisos)
 
@@ -236,6 +255,19 @@ def _menu_creixent(pool, principal, altres, minuts, minuts_preparacio, candidats
     etiquetes[-1] = CIM
     if len(plats) > 1:
         etiquetes[0] = ESCALFAMENT
+    plats["plat"] = etiquetes
+    plats["bgg"] = plats["objectid"].apply(bgg_url)
+    return Menu(plats, minuts, minuts_preparacio, candidats, avisos)
+
+
+def _menu_llarg_a_curt(pool, principal, altres, minuts, minuts_preparacio, candidats, avisos) -> Menu:
+    """Comença pel joc llarg (el principal) i continua de més a menys durada."""
+    ordre = pool.loc[altres].sort_values(["minuts", "pes"], ascending=False, na_position="last")
+    plats = pd.concat([pool.loc[[principal.name]], ordre]).reset_index(drop=True)
+    etiquetes = [MITJANA] * len(plats)
+    etiquetes[0] = LLARGA
+    if len(plats) > 1:
+        etiquetes[-1] = CURTA
     plats["plat"] = etiquetes
     plats["bgg"] = plats["objectid"].apply(bgg_url)
     return Menu(plats, minuts, minuts_preparacio, candidats, avisos)

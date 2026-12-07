@@ -6,7 +6,9 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageDraw, ImageFont
 
-from session_menu import APERITIU, CIM, ESCALFAMENT, POSTRES, PRINCIPAL, PUJADA, Menu
+from session_menu import (
+    APERITIU, CIM, CURTA, ESCALFAMENT, LLARG_A_CURT, LLARGA, MITJANA, POSTRES, PRINCIPAL, PUJADA, Menu,
+)
 from utils import ACCENT
 
 AMPLADA = 1080
@@ -36,6 +38,7 @@ TEMA_PER_DEFECTE = "Carta clàssica"
 SECCIONS = {
     APERITIU: "APERITIU", PRINCIPAL: "PLAT PRINCIPAL", POSTRES: "POSTRES",
     ESCALFAMENT: "ESCALFAMENT", PUJADA: "PUJADA", CIM: "EL CIM",
+    LLARGA: "PARTIDA LLARGA", MITJANA: "PARTIDA MITJANA", CURTA: "PER TANCAR",
 }
 
 _FONTS = {
@@ -99,7 +102,8 @@ def _seccions(menu: Menu):
 def subtitol(jugadors: int, minuts: int, complexitat: str) -> str:
     h, m = divmod(int(minuts), 60)
     temps = f"{h} h {m:02d} min" if h and m else (f"{h} h" if h else f"{m} min")
-    return f"{jugadors} jugadors  ·  {temps}  ·  complexitat {complexitat.lower()}"
+    modalitat = "de llarg a curt" if complexitat == LLARG_A_CURT else f"complexitat {complexitat.lower()}"
+    return f"{jugadors} jugadors  ·  {temps}  ·  {modalitat}"
 
 
 def render_png(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú de la sessió",

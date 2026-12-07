@@ -251,3 +251,37 @@ def test_page_increasing_and_export():
     assert not at.exception
     assert any("Cim" in m.value for m in at.markdown)
     assert at.code and "Escalfament" in at.code[0].value
+
+
+# ------------------------------------------------------------------ llarg → curt
+
+def test_menu_long_to_short(games):
+    from session_menu import CURTA, LLARG_A_CURT, LLARGA
+
+    menu = build_menu(games, minuts=360, jugadors=4, complexitat=LLARG_A_CURT, minuts_preparacio=10)
+    durades = list(menu.plats["minuts"])
+    assert len(durades) >= 3
+    assert durades == sorted(durades, reverse=True)
+    assert durades[0] > durades[1]  # el primer és estrictament el més llarg
+    assert menu.plats.iloc[0]["plat"] == LLARGA and menu.plats.iloc[-1]["plat"] == CURTA
+    assert menu.minuts_totals <= 360
+
+
+def test_menu_long_to_short_real_collection():
+    from session_menu import LLARG_A_CURT
+    from utils import COLLECTION_CSV
+    games = prepare_games(pd.read_csv(COLLECTION_CSV))
+    for jugadors, minuts in [(2, 180), (4, 240), (3, 360), (5, 120)]:
+        menu = build_menu(games, minuts=minuts, jugadors=jugadors, complexitat=LLARG_A_CURT)
+        durades = list(menu.plats["minuts"])
+        assert len(durades) >= 2, (jugadors, minuts)
+        assert durades == sorted(durades, reverse=True), (jugadors, minuts, durades)
+        assert menu.minuts_totals <= minuts
+
+
+def test_page_long_to_short_and_export():
+    at = run()
+    at.radio[0].set_value("Llarg → curt").run()
+    assert not at.exception
+    assert any("Partida llarga" in m.value for m in at.markdown)
+    assert at.code and "de llarg a curt" in at.code[0].value
