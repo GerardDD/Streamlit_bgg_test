@@ -1,0 +1,193 @@
+"""Lògica del menú de jocs per a una sessió (sense Streamlit, per poder-la provar).
+
+A partir del temps disponible, el nombre de jugadors i la complexitat desitjada,
+tria jocs de la col·lecció en propietat i els ordena com un menú:
+
+- 🥗 Aperitiu: un joc lleuger i curt per escalfar.
+- 🍖 Plat principal: el joc més llarg, dins la complexitat demanada.
+- 🍰 Postres: jocs lleugers per acabar, si sobra temps.
+
+Entre joc i joc es reserva un temps d'explicació i preparació.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+
+from utils import bgg_url, clean_mechanics
+
+# Nivells de complexitat (pes de BGG, d'1 a 5)
+COMPLEXITATS = {
+    "Lleuger": (1.0, 2.0),
+    "Mitjà": (2.0, 3.0),
+    "Pesat": (3.0, 5.0),
+    "Qualsevol": (1.0, 5.0),
+}
+
+APERITIU = "🥗 Aperitiu"
+PRINCIPAL = "🍖 Plat principal"
+POSTRES = "🍰 Postres"
+
+# Els jocs d'aperitiu i postres no passen d'aquest pes (ni del pes del plat principal)
+PES_MAX_ACOMPANYAMENT = 2.2
+# El plat principal hauria d'ocupar com a mínim aquesta part de la sessió, si es pot
+FRACCIO_PRINCIPAL = 0.4
+
+
+@dataclass
+class Menu:
+    plats: pd.DataFrame          # una fila per joc, en ordre de joc
+    minuts_disponibles: int
+    minuts_preparacio: int
+    candidats: int               # jocs que encaixen amb jugadors i temps
+    avisos: list[str] = field(default_factory=list)
+
+    @property
+    def minuts_jocs(self) -> int:
+        return int(self.plats["minuts"].sum()) if len(self.plats) else 0
+
+    @property
+    def minuts_totals(self) -> int:
+        """Temps de joc + preparació de cada joc."""
+        return self.minuts_jocs + self.minuts_preparacio * len(self.plats)
+
+    @property
+    def minuts_lliures(self) -> int:
+        return self.minuts_disponibles - self.minuts_totals
+
+
+def _num(df: pd.DataFrame, col: str, default=np.nan) -> pd.Series:
+    if col not in df.columns:
+        return pd.Series(default, index=df.index, dtype=float)
+    return pd.to_numeric(df[col], errors="coerce")
+
+
+def prepare_games(raw: pd.DataFrame) -> pd.DataFrame:
+    """Normalitza la col·lecció (CSV de BGG) en les columnes que fa servir el menú.
+
+    Només jocs en propietat (si hi ha la columna `own`) i sense expansions.
+    """
+    df = raw.copy()
+    if "own" in df.columns:
+        df = df[_num(df, "own") == 1]
+    if "itemtype" in df.columns:
+        df = df[df["itemtype"].fillna("standalone").astype(str) != "expansion"]
+
+    pes = _num(df, "avgweight")
+    nota_personal = _num(df, "rating")
+    nota_bgg = _num(df, "average")
+    minuts = _num(df, "playingtime")
+    minuts = minuts.where(minuts > 0, _num(df, "maxplaytime"))
+    minuts = minuts.where(minuts > 0, _num(df, "minplaytime"))
+
+    out = pd.DataFrame({
+        "nom": df["objectname"].astype(str) if "objectname" in df.columns else "",
+        "objectid": _num(df, "objectid"),
+        "min_jugadors": _num(df, "minplayers").fillna(1),
+        "max_jugadors": _num(df, "maxplayers").fillna(99),
+        "minuts": minuts,
+        "pes": pes.where(pes > 0),
+        "nota": nota_personal.where(nota_personal > 0, nota_bgg),
+        "partides": _num(df, "numplays").fillna(0).astype(int),
+        "mecanica": clean_mechanics(df["comment"]) if "comment" in df.columns else "No informat",
+    }, index=df.index)
+    out["max_jugadors"] = out["max_jugadors"].where(out["max_jugadors"] > 0, 99)
+    out["nota"] = out["nota"].fillna(out["nota"].median() if out["nota"].notna().any() else 6.0)
+    out = out[out["minuts"].notna() & (out["minuts"] > 0)]
+    return out.drop_duplicates(subset=["nom"]).reset_index(drop=True)
+
+
+def _puntuacio(df: pd.DataFrame, prioritzar_nous: bool, rng, varietat: float) -> pd.Series:
+    """Nota del joc (personal o de BGG) + bonus per jocs poc jugats + una mica d'atzar."""
+    s = df["nota"].astype(float).copy()
+    if prioritzar_nous:
+        s += np.where(df["partides"] == 0, 1.5, np.where(df["partides"] <= 2, 0.5, 0.0))
+    if varietat > 0:
+        s += rng.uniform(0, varietat, len(df))
+    return s
+
+
+def build_menu(
+    games: pd.DataFrame,
+    minuts: int,
+    jugadors: int,
+    complexitat: tuple[float, float] | str = "Qualsevol",
+    minuts_preparacio: int = 10,
+    max_jocs: int = 4,
+    prioritzar_nous: bool = False,
+    excloure: list[str] | None = None,
+    llavor: int | None = None,
+    varietat: float = 1.0,
+) -> Menu:
+    """Construeix el menú de la sessió.
+
+    - `games`: sortida de `prepare_games`.
+    - `complexitat`: nom de COMPLEXITATS o rang (pes mínim, pes màxim) per al plat principal.
+    - `llavor`: None → sempre la millor proposta; un enter → proposta alternativa reproduïble.
+    """
+    lo, hi = COMPLEXITATS[complexitat] if isinstance(complexitat, str) else complexitat
+    rng = np.random.default_rng(llavor)
+    var = varietat if llavor is not None else 0.0
+    avisos: list[str] = []
+
+    pool = games[
+        (games["min_jugadors"] <= jugadors)
+        & (games["max_jugadors"] >= jugadors)
+        & (games["minuts"] + minuts_preparacio <= minuts)
+    ]
+    if excloure:
+        pool = pool[~pool["nom"].isin(excloure)]
+    pool = pool.assign(puntuacio=_puntuacio(pool, prioritzar_nous, rng, var))
+    candidats = len(pool)
+
+    def buit():
+        return Menu(pool.iloc[0:0].assign(plat=pd.Series(dtype=str)), minuts, minuts_preparacio, candidats, avisos)
+
+    if pool.empty:
+        avisos.append(f"Cap joc de la col·lecció admet {jugadors} jugadors en {minuts} minuts.")
+        return buit()
+
+    # 1) Plat principal: dins la complexitat, preferint els que omplen bona part de la sessió
+    principals = pool[pool["pes"].between(lo, hi)]
+    if principals.empty:
+        avisos.append("Cap joc encaixa amb la complexitat demanada; s'ha triat el més proper.")
+        dist = (pool["pes"].clip(lower=lo, upper=hi) - pool["pes"]).abs().fillna(5)
+        principals = pool[dist == dist.min()]
+    llargs = principals[principals["minuts"] >= FRACCIO_PRINCIPAL * (minuts - minuts_preparacio)]
+    if not llargs.empty:
+        principals = llargs
+    principal = principals.sort_values(["puntuacio", "minuts"], ascending=False).iloc[0]
+
+    escollits = [principal.name]
+    restant = minuts - principal["minuts"] - minuts_preparacio
+    mecaniques = {principal["mecanica"]}
+
+    # 2) Acompanyaments: lleugers i amb mecàniques diferents, mentre hi hagi temps
+    pes_max = min(PES_MAX_ACOMPANYAMENT, principal["pes"]) if pd.notna(principal["pes"]) else PES_MAX_ACOMPANYAMENT
+    while len(escollits) < max_jocs:
+        opcions = pool[
+            ~pool.index.isin(escollits)
+            & (pool["minuts"] + minuts_preparacio <= restant)
+            & (pool["pes"].fillna(pes_max) <= pes_max)
+        ]
+        if opcions.empty:
+            break
+        p = opcions["puntuacio"] - np.where(opcions["mecanica"].isin(mecaniques), 1.0, 0.0)
+        tria = opcions.loc[p.idxmax()]
+        escollits.append(tria.name)
+        mecaniques.add(tria["mecanica"])
+        restant -= tria["minuts"] + minuts_preparacio
+
+    # 3) Ordre: el primer acompanyament (el més lleuger) d'aperitiu, la resta de postres
+    acomp = pool.loc[escollits[1:]].sort_values(["pes", "minuts"], na_position="first")
+    files = []
+    if len(acomp):
+        files.append(acomp.iloc[[0]].assign(plat=APERITIU))
+    files.append(pool.loc[[principal.name]].assign(plat=PRINCIPAL))
+    if len(acomp) > 1:
+        files.append(acomp.iloc[1:].assign(plat=POSTRES))
+    plats = pd.concat(files).reset_index(drop=True)
+    plats["bgg"] = plats["objectid"].apply(bgg_url)
+    return Menu(plats, minuts, minuts_preparacio, candidats, avisos)

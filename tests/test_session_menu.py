@@ -1,0 +1,143 @@
+"""Proves del menú de jocs per sessió (lògica i pàgina)."""
+import pandas as pd
+import pytest
+from streamlit.testing.v1 import AppTest
+
+from session_menu import APERITIU, POSTRES, PRINCIPAL, build_menu, prepare_games
+from utils import UPLOADED_COLLECTION_KEY
+
+PAGE = "../pages/Menu_sessio.py"
+
+COLS = "objectname,objectid,own,itemtype,minplayers,maxplayers,playingtime,avgweight,rating,average,numplays,comment"
+ROWS = [
+    "Pesat Llarg,1,1,standalone,2,4,180,3.8,9,8,2,Construcció de motor",
+    "Mitjà Gran,2,1,standalone,2,5,90,2.6,8,7.5,5,Draft",
+    "Mitjà Curt,3,1,standalone,2,4,45,2.4,7,7,1,Losetas",
+    "Lleuger A,4,1,standalone,2,8,20,1.3,7,7,10,Party",
+    "Lleuger B,5,1,standalone,3,6,30,1.8,8,7,0,Gestió de mà",
+    "Lleuger C,6,1,standalone,2,4,15,1.5,0,6.5,3,Party",
+    "Expansió,7,1,expansion,2,4,30,1.0,10,9,0,Party",
+    "No meu,8,0,standalone,2,4,30,1.5,10,9,0,Party",
+    "Sense durada,9,1,standalone,2,4,0,1.5,10,9,0,Party",
+    "Solitari,10,1,standalone,1,1,30,2.0,10,9,0,Puzle",
+]
+
+
+def raw():
+    from io import StringIO
+    return pd.read_csv(StringIO(COLS + "\n" + "\n".join(ROWS) + "\n"))
+
+
+@pytest.fixture
+def games():
+    return prepare_games(raw())
+
+
+def test_prepare_filters_owned_standalone_with_duration(games):
+    noms = set(games["nom"])
+    assert {"Expansió", "No meu", "Sense durada"}.isdisjoint(noms)
+    assert len(games) == 7
+    # Sense nota personal (0) es fa servir la de BGG
+    assert games.set_index("nom").loc["Lleuger C", "nota"] == 6.5
+
+
+def test_menu_fits_time_players_and_complexity(games):
+    menu = build_menu(games, minuts=180, jugadors=4, complexitat="Mitjà", minuts_preparacio=10)
+    assert menu.minuts_totals <= 180
+    principal = menu.plats[menu.plats["plat"] == PRINCIPAL].iloc[0]
+    assert principal["nom"] == "Mitjà Gran"
+    assert 2 <= principal["pes"] <= 3
+    assert (menu.plats["min_jugadors"] <= 4).all() and (menu.plats["max_jugadors"] >= 4).all()
+    # Acompanyaments lleugers
+    assert (menu.plats.loc[menu.plats["plat"] != PRINCIPAL, "pes"] <= 2.2).all()
+    # Ordre: aperitiu, principal, postres
+    plats = list(menu.plats["plat"])
+    assert plats[0] == APERITIU and plats[1] == PRINCIPAL and set(plats[2:]) <= {POSTRES}
+
+
+def test_menu_heavy_long_session(games):
+    menu = build_menu(games, minuts=240, jugadors=3, complexitat="Pesat")
+    principal = menu.plats[menu.plats["plat"] == PRINCIPAL].iloc[0]
+    assert principal["nom"] == "Pesat Llarg"
+    assert menu.minuts_lliures >= 0
+
+
+def test_menu_short_session_only_main(games):
+    menu = build_menu(games, minuts=30, jugadors=2, complexitat="Lleuger", minuts_preparacio=10)
+    assert len(menu.plats) == 1
+    assert menu.plats.iloc[0]["minuts"] <= 20
+
+
+def test_menu_respects_max_games_and_exclusions(games):
+    menu = build_menu(games, minuts=480, jugadors=4, max_jocs=2, excloure=["Mitjà Gran"])
+    assert len(menu.plats) == 2
+    assert "Mitjà Gran" not in set(menu.plats["nom"])
+
+
+def test_menu_no_games_for_players(games):
+    menu = build_menu(games, minuts=180, jugadors=12)
+    assert menu.plats.empty
+    assert menu.avisos and "12 jugadors" in menu.avisos[0]
+
+
+def test_menu_falls_back_when_no_complexity_match(games):
+    menu = build_menu(games, minuts=60, jugadors=2, complexitat="Pesat")
+    assert not menu.plats.empty
+    assert any("complexitat" in a for a in menu.avisos)
+
+
+def test_prioritize_new_games(games):
+    menu = build_menu(games, minuts=60, jugadors=4, complexitat="Lleuger", max_jocs=1,
+                      prioritzar_nous=True, minuts_preparacio=0)
+    assert menu.plats.iloc[0]["nom"] == "Lleuger B"
+
+
+def test_seed_is_reproducible(games):
+    a = build_menu(games, minuts=240, jugadors=4, llavor=7, varietat=3)
+    b = build_menu(games, minuts=240, jugadors=4, llavor=7, varietat=3)
+    assert list(a.plats["nom"]) == list(b.plats["nom"])
+
+
+def test_real_collection_menu():
+    from utils import COLLECTION_CSV
+    games = prepare_games(pd.read_csv(COLLECTION_CSV))
+    for jugadors, minuts, comp in [(2, 120, "Lleuger"), (4, 180, "Mitjà"), (3, 300, "Pesat"), (6, 150, "Qualsevol")]:
+        menu = build_menu(games, minuts=minuts, jugadors=jugadors, complexitat=comp)
+        assert not menu.plats.empty, (jugadors, minuts, comp)
+        assert menu.minuts_totals <= minuts
+
+
+# ------------------------------------------------------------------ pàgina
+
+def run(session=None):
+    at = AppTest.from_file(PAGE, default_timeout=120)
+    for k, v in (session or {}).items():
+        at.session_state[k] = v
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    return at
+
+
+def test_page_default_collection():
+    at = run()
+    assert not at.error
+    assert int(at.metric[0].value) >= 1
+    assert any(PRINCIPAL in m.value for m in at.markdown)
+
+
+def test_page_interactions():
+    at = run()
+    at.number_input[0].set_value(2).run()
+    at.slider[0].set_value(1.5).run()
+    at.radio[0].set_value("Lleuger").run()
+    assert not at.exception
+    assert int(at.metric[1].value.split()[0]) <= 90
+    at.button[0].click().run()
+    assert not at.exception
+
+
+def test_page_uploaded_collection_no_match():
+    csv = COLS + "\n" + ROWS[0] + "\n"
+    at = run({UPLOADED_COLLECTION_KEY: {"name": "meu.csv", "data": csv.encode()}})
+    at.number_input[0].set_value(8).run()
+    assert at.warning and "8 jugadors" in at.warning[0].value

@@ -11,6 +11,16 @@ streamlit run streamlit_bgg.py
 
 IMPORTANT: totes les llibreries de Python que es facin servir als `.py` han d'estar a `requirements.txt`, amb la versió fixada (`paquet==x.y.z`).
 
+## Menú de jocs per a la sessió
+
+La pàgina **Menu sessio** (`pages/Menu_sessio.py`) proposa quins jocs de la col·lecció en propietat jugar segons el temps disponible, el nombre de jugadors i la complexitat (pes de BGG) del plat principal:
+
+- 🥗 **Aperitiu**: un joc lleuger per començar.
+- 🍖 **Plat principal**: el joc gran de la sessió, dins la complexitat triada.
+- 🍰 **Postres**: jocs lleugers per acabar, si sobra temps.
+
+Es reserva un temps d'explicació per joc, es poden prioritzar els jocs per estrenar, treure'n alguns i demanar una altra proposta amb 🎲. La lògica és a `session_menu.py` i fa servir el mateix `pages/collection.csv` que descarrega `scripts/download_bgg_data.py` (o el CSV pujat a la pàgina principal).
+
 ## Fonts de dades
 
 - **Pàgina principal i recomanador**: CSV exportat manualment de BGG (*Collection → Export*), filtrant per *All* o *Owned* (els dos funcionen). Per defecte es fa servir `pages/collection.csv`; també es pot pujar un CSV des de la barra lateral de la pàgina principal i el recomanador el farà servir mentre duri la sessió.
