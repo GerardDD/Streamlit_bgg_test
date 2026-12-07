@@ -216,3 +216,38 @@ def test_page_theme_selector():
     for tema in radio.options:
         radio.set_value(tema).run()
         assert not at.exception, tema
+
+
+# ------------------------------------------------------------------ complexitat creixent
+
+def test_menu_increasing_complexity(games):
+    from session_menu import CIM, ESCALFAMENT
+
+    menu = build_menu(games, minuts=360, jugadors=4, complexitat="Creixent", minuts_preparacio=10)
+    pesos = list(menu.plats["pes"])
+    assert len(pesos) >= 3
+    assert pesos == sorted(pesos)
+    assert menu.plats.iloc[0]["plat"] == ESCALFAMENT and menu.plats.iloc[-1]["plat"] == CIM
+    assert menu.plats.iloc[-1]["pes"] >= 2.5
+    assert menu.minuts_totals <= 360
+    # Hi ha algun joc entre lleuger i el cim (no només lleugers com a l'aperitiu/postres)
+    assert any(2.2 < p < menu.plats.iloc[-1]["pes"] for p in pesos)
+
+
+def test_menu_increasing_real_collection():
+    from utils import COLLECTION_CSV
+    games = prepare_games(pd.read_csv(COLLECTION_CSV))
+    for jugadors, minuts in [(2, 180), (4, 240), (3, 360)]:
+        menu = build_menu(games, minuts=minuts, jugadors=jugadors, complexitat="Creixent")
+        pesos = list(menu.plats["pes"])
+        assert len(pesos) >= 2, (jugadors, minuts)
+        assert pesos == sorted(pesos), (jugadors, minuts, pesos)
+        assert menu.minuts_totals <= minuts
+
+
+def test_page_increasing_and_export():
+    at = run()
+    at.radio[0].set_value("Creixent").run()
+    assert not at.exception
+    assert any("Cim" in m.value for m in at.markdown)
+    assert at.code and "Escalfament" in at.code[0].value

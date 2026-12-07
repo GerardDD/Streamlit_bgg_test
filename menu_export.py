@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageDraw, ImageFont
 
-from session_menu import APERITIU, POSTRES, PRINCIPAL, Menu
+from session_menu import APERITIU, CIM, ESCALFAMENT, POSTRES, PRINCIPAL, PUJADA, Menu
 from utils import ACCENT
 
 AMPLADA = 1080
@@ -33,7 +33,10 @@ TEMES = {
 TEMA_PER_DEFECTE = "Carta clàssica"
 
 # Noms de secció sense emojis (les fonts de la imatge no en tenen)
-SECCIONS = {APERITIU: "APERITIU", PRINCIPAL: "PLAT PRINCIPAL", POSTRES: "POSTRES"}
+SECCIONS = {
+    APERITIU: "APERITIU", PRINCIPAL: "PLAT PRINCIPAL", POSTRES: "POSTRES",
+    ESCALFAMENT: "ESCALFAMENT", PUJADA: "PUJADA", CIM: "EL CIM",
+}
 
 _FONTS = {
     "serif": ["DejaVuSerif.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",

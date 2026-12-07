@@ -24,16 +24,26 @@ COMPLEXITATS = {
     "Mitjà": (2.0, 3.0),
     "Pesat": (3.0, 5.0),
     "Qualsevol": (1.0, 5.0),
+    # Creixent: de més lleuger a més pesat; el rang és el del joc final (el cim)
+    "Creixent": (2.5, 5.0),
 }
+CREIXENT = "Creixent"
 
 APERITIU = "🥗 Aperitiu"
 PRINCIPAL = "🍖 Plat principal"
 POSTRES = "🍰 Postres"
+ESCALFAMENT = "🌱 Escalfament"
+PUJADA = "🧗 Pujada"
+CIM = "🏔️ Cim"
+# En complexitat creixent, dos jocs amb pesos més propers que això es consideren del mateix nivell
+SALT_PES_CREIXENT = 0.4
 
 # Els jocs d'aperitiu i postres no passen d'aquest pes (ni del pes del plat principal)
 PES_MAX_ACOMPANYAMENT = 2.2
 # El plat principal hauria d'ocupar com a mínim aquesta part de la sessió, si es pot
 FRACCIO_PRINCIPAL = 0.4
+# En complexitat creixent el cim pot ser més curt, per deixar lloc a la pujada
+FRACCIO_CIM = 0.25
 
 
 @dataclass
@@ -140,6 +150,7 @@ def build_menu(
     - `llavor`: None → sempre la millor proposta; un enter → proposta alternativa reproduïble.
     """
     lo, hi = COMPLEXITATS[complexitat] if isinstance(complexitat, str) else complexitat
+    creixent = complexitat == CREIXENT
     rng = np.random.default_rng(llavor)
     var = varietat if llavor is not None else 0.0
     avisos: list[str] = []
@@ -167,7 +178,8 @@ def build_menu(
         avisos.append("Cap joc encaixa amb la complexitat demanada; s'ha triat el més proper.")
         dist = (pool["pes"].clip(lower=lo, upper=hi) - pool["pes"]).abs().fillna(5)
         principals = pool[dist == dist.min()]
-    llargs = principals[principals["minuts"] >= FRACCIO_PRINCIPAL * (minuts - minuts_preparacio)]
+    fraccio = FRACCIO_CIM if creixent else FRACCIO_PRINCIPAL
+    llargs = principals[principals["minuts"] >= fraccio * (minuts - minuts_preparacio)]
     if not llargs.empty:
         principals = llargs
     principal = principals.sort_values(["puntuacio", "minuts"], ascending=False).iloc[0]
@@ -176,8 +188,11 @@ def build_menu(
     restant = minuts - principal["minuts"] - minuts_preparacio
     mecaniques = {principal["mecanica"]}
 
-    # 2) Acompanyaments: lleugers i amb mecàniques diferents, mentre hi hagi temps
-    pes_max = min(PES_MAX_ACOMPANYAMENT, principal["pes"]) if pd.notna(principal["pes"]) else PES_MAX_ACOMPANYAMENT
+    # 2) Acompanyaments: lleugers i amb mecàniques diferents, mentre hi hagi temps.
+    #    En complexitat creixent poden arribar fins al pes del cim, i es busquen pesos variats.
+    sostre = 5.0 if creixent else PES_MAX_ACOMPANYAMENT
+    pes_max = min(sostre, principal["pes"]) if pd.notna(principal["pes"]) else sostre
+    pesos = [principal["pes"]]
     while len(escollits) < max_jocs:
         opcions = pool[
             ~pool.index.isin(escollits)
@@ -187,10 +202,18 @@ def build_menu(
         if opcions.empty:
             break
         p = opcions["puntuacio"] - np.where(opcions["mecanica"].isin(mecaniques), 1.0, 0.0)
+        if creixent:
+            dist = np.array([np.nanmin(np.abs(np.array(pesos, dtype=float) - x)) if x == x else 0.0
+                             for x in opcions["pes"]])
+            p = p - np.where(dist < SALT_PES_CREIXENT, 1.5, 0.0)
         tria = opcions.loc[p.idxmax()]
         escollits.append(tria.name)
+        pesos.append(tria["pes"])
         mecaniques.add(tria["mecanica"])
         restant -= tria["minuts"] + minuts_preparacio
+
+    if creixent:
+        return _menu_creixent(pool, principal, escollits[1:], minuts, minuts_preparacio, candidats, avisos)
 
     # 3) Ordre: el primer acompanyament (el més lleuger) d'aperitiu, la resta de postres
     acomp = pool.loc[escollits[1:]].sort_values(["pes", "minuts"], na_position="first")
@@ -201,5 +224,18 @@ def build_menu(
     if len(acomp) > 1:
         files.append(acomp.iloc[1:].assign(plat=POSTRES))
     plats = pd.concat(files).reset_index(drop=True)
+    plats["bgg"] = plats["objectid"].apply(bgg_url)
+    return Menu(plats, minuts, minuts_preparacio, candidats, avisos)
+
+
+def _menu_creixent(pool, principal, altres, minuts, minuts_preparacio, candidats, avisos) -> Menu:
+    """Ordena de menys a més pes i acaba amb el cim (el joc principal)."""
+    ordre = pool.loc[altres].sort_values(["pes", "minuts"], na_position="first")
+    plats = pd.concat([ordre, pool.loc[[principal.name]]]).reset_index(drop=True)
+    etiquetes = [PUJADA] * len(plats)
+    etiquetes[-1] = CIM
+    if len(plats) > 1:
+        etiquetes[0] = ESCALFAMENT
+    plats["plat"] = etiquetes
     plats["bgg"] = plats["objectid"].apply(bgg_url)
     return Menu(plats, minuts, minuts_preparacio, candidats, avisos)

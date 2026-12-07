@@ -37,10 +37,11 @@ with col1:
     hores = st.slider("⏱️ Temps disponible (hores)", min_value=0.5, max_value=8.0, value=3.0, step=0.25)
 with col2:
     complexitat = st.radio(
-        "🧠 Complexitat del plat principal",
+        "🧠 Complexitat",
         list(COMPLEXITATS),
         index=1,
-        help="Pes de BGG: lleuger 1–2, mitjà 2–3, pesat 3–5. Aperitiu i postres sempre són lleugers.",
+        help="Pes de BGG: lleuger 1–2, mitjà 2–3, pesat 3–5. Aperitiu i postres sempre són lleugers. "
+             "Creixent: els jocs van de més lleuger a més pesat i s'acaba amb un joc de pes 2,5 o més.",
     )
     preparacio = st.slider("🧩 Explicació i preparació per joc (min)", 0, 30, 10, step=5)
 
