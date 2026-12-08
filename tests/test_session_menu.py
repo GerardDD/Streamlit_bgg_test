@@ -411,3 +411,31 @@ def test_last_played_without_plays(games):
     from session_menu import add_last_played
     assert add_last_played(games, None)["dies_sense_jugar"].isna().all()
     assert add_last_played(games, pd.DataFrame({"x": [1]}))["dies_sense_jugar"].isna().all()
+
+
+# ------------------------------------------------------------------ decoració
+
+def test_decoration_icons_are_drawn():
+    from menu_decoracio import ALCADA_PARAMENT, dau, fons_decorat, forquilla, ganivet, meeple, parament, plat
+
+    for icona in (meeple(80, "#000"), forquilla(100, "#000"), ganivet(100, "#000"), plat(80, "#000"), dau(60, "#000")):
+        assert icona.mode == "RGBA" and icona.getbbox() is not None  # hi ha alguna cosa dibuixada
+    fons = fons_decorat(1080, 1500, "#000")
+    assert fons.size == (1080, 1500) and fons.getbbox() is not None
+    # El fons és subtil: cap píxel gaire opac
+    assert fons.getchannel("A").getextrema()[1] <= 70
+    assert parament(1080, "#000", "#f00").size == (1080, ALCADA_PARAMENT)
+
+
+def test_export_with_and_without_decoration(games):
+    import io
+    from PIL import Image
+    from menu_export import TEMES, render_png
+
+    menu = build_menu(games, minuts=180, jugadors=4)
+    for tema in TEMES:
+        amb = Image.open(io.BytesIO(render_png(menu, 4, "Qualsevol", tema=tema)))
+        sense = Image.open(io.BytesIO(render_png(menu, 4, "Qualsevol", tema=tema, decoracio=False)))
+        assert amb.mode == "RGB" and amb.height > sense.height
+        # La decoració afegeix colors al fons
+        assert len(amb.getcolors(1 << 20)) > len(sense.getcolors(1 << 20))

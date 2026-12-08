@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageDraw, ImageFont
 
+from menu_decoracio import ALCADA_PARAMENT, fons_decorat, parament
 from session_menu import (
     APERITIU, CIM, CURTA, ESCALFAMENT, LLARG_A_CURT, LLARGA, MITJANA, PERSONALITZAT, horari, POSTRES, PRINCIPAL, PUJADA, Menu,
 )
@@ -125,8 +126,11 @@ def _hores(menu: Menu, inici):
 
 
 def render_png(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú de la sessió",
-               tema: str | Tema = TEMA_PER_DEFECTE, inici=None) -> bytes:
-    """Imatge PNG (1080 px d'amplada) del menú, llesta per compartir."""
+               tema: str | Tema = TEMA_PER_DEFECTE, inici=None, decoracio: bool = True) -> bytes:
+    """Imatge PNG (1080 px d'amplada) del menú, llesta per compartir.
+
+    Amb `decoracio`, el fons porta plats, coberts, meeples i daus, i al peu hi ha un parament de taula.
+    """
     t = TEMES[tema] if isinstance(tema, str) else tema
     FONS, TINTA, SUAU, ACCENT = t.fons, t.tinta, t.suau, t.accent
     lletra, negreta = t.lletra, f"{t.lletra}-bold"
@@ -160,6 +164,8 @@ def render_png(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú 
     for linia in _wrap(mesura, peu, f_peu, util):
         blocs.append(("text", linia, f_peu, SUAU, 8))
     blocs.append(("text", "Bon profit i bones partides!", _font(negreta, 30), TINTA, 0))
+    if decoracio:
+        blocs.append(("parament", None, None, None, 0))
 
     def alcada(b):
         tipus, text, font, _, espai = b
@@ -168,10 +174,14 @@ def render_png(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú 
             return bot + espai
         if tipus == "linia":
             return 4 + espai
+        if tipus == "parament":
+            return ALCADA_PARAMENT + 10
         return espai
 
     alt = 2 * MARGE + 40 + sum(alcada(b) for b in blocs)
-    img = Image.new("RGB", (AMPLADA, int(alt)), FONS)
+    img = Image.new("RGBA", (AMPLADA, int(alt)), FONS)
+    if decoracio:
+        img.alpha_composite(fons_decorat(AMPLADA, int(alt), TINTA))
     d = ImageDraw.Draw(img)
 
     # Marc doble
@@ -189,10 +199,12 @@ def render_png(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú 
             d.line([cx - 180, y + 2, cx - 20, y + 2], fill=color, width=3)
             d.ellipse([cx - 8, y - 6, cx + 8, y + 10], fill=color)
             d.line([cx + 20, y + 2, cx + 180, y + 2], fill=color, width=3)
+        elif tipus == "parament":
+            img.alpha_composite(parament(AMPLADA, TINTA, ACCENT), (0, int(y) + 10))
         y += alcada(b)
 
     buf = io.BytesIO()
-    img.save(buf, format="PNG", optimize=True)
+    img.convert("RGB").save(buf, format="PNG", optimize=True)
     return buf.getvalue()
 
 

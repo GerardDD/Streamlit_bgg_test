@@ -190,9 +190,11 @@ else:
 
 st.subheader("📤 Compartir el menú")
 tema = st.radio("🎨 Estil de la imatge", list(TEMES), index=list(TEMES).index(TEMA_PER_DEFECTE), horizontal=True)
-amb_hores = st.checkbox("Incloure l'horari", value=True)
+ca, cb = st.columns(2)
+amb_hores = ca.checkbox("Incloure l'horari", value=True)
+decoracio = cb.checkbox("Decoració (plats, coberts i meeples)", value=True)
 hora = inici if amb_hores else None
-imatge = render_png(menu, int(jugadors), modalitat, tema=tema, inici=hora)
+imatge = render_png(menu, int(jugadors), modalitat, tema=tema, inici=hora, decoracio=decoracio)
 with st.expander("👀 Previsualitzar la imatge"):
     st.image(imatge, width="stretch")
 c1, c2 = st.columns(2)

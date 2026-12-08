@@ -25,7 +25,7 @@ La proposta es tria a l'atzar entre els jocs que encaixen, afavorint els que ten
 
 Amb **✍️ Fes-te'l a mida** tries tu els jocs (o parteixes de la proposta automàtica), canvies l'ordre i les durades en una taula i veus el temps previst, el temps lliure, l'horari de cada joc a partir de l'hora d'inici i avisos si algun joc no admet tants jugadors o si el menú no hi cap.
 
-El menú es pot compartir: es descarrega com a imatge PNG (`menu_export.py`) amb cinc estils a triar (carta clàssica, clar, fosc, pissarra i taverna) o com a text amb format de WhatsApp per copiar i enganxar. La imatge fa servir la font DejaVu Serif, que `packages.txt` instal·la a Streamlit Community Cloud.
+El menú es pot compartir: es descarrega com a imatge PNG (`menu_export.py`) amb cinc estils a triar (carta clàssica, clar, fosc, pissarra i taverna) i, si es vol, una decoració de fons amb plats, coberts, meeples i daus (`menu_decoracio.py`) o com a text amb format de WhatsApp per copiar i enganxar. La imatge fa servir la font DejaVu Serif, que `packages.txt` instal·la a Streamlit Community Cloud.
 
 ## Fonts de dades
 
