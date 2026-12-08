@@ -395,8 +395,8 @@ def test_last_played_and_avoid_recent(games):
     assert per_nom["Lleuger A"] == 190
     assert pd.isna(per_nom["Lleuger C"])
 
-    sense = build_menu(g, minuts=60, jugadors=4, complexitat="Lleuger", max_jocs=1, minuts_preparacio=0)
-    amb = build_menu(g, minuts=60, jugadors=4, complexitat="Lleuger", max_jocs=1, minuts_preparacio=0,
+    sense = build_menu(g, minuts=40, jugadors=4, complexitat="Lleuger", max_jocs=1, minuts_preparacio=0)
+    amb = build_menu(g, minuts=40, jugadors=4, complexitat="Lleuger", max_jocs=1, minuts_preparacio=0,
                      evitar_recents=True)
     assert sense.plats.iloc[0]["nom"] == "Lleuger B"
     assert amb.plats.iloc[0]["nom"] != "Lleuger B"
