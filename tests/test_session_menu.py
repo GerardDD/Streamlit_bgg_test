@@ -355,3 +355,59 @@ def test_page_custom_menu():
     at.multiselect[-1].set_value(escollits[:1]).run()
     assert not at.exception
     assert int(at.metric[0].value) == 1
+
+
+# ------------------------------------------------------------------ varietat
+
+def test_random_proposals_are_varied():
+    from utils import COLLECTION_CSV
+    games = prepare_games(pd.read_csv(COLLECTION_CSV))
+    principals = set()
+    tots = set()
+    for llavor in range(20):
+        menu = build_menu(games, minuts=180, jugadors=4, complexitat="Mitjà", llavor=llavor)
+        principals.add(menu.plats.loc[menu.plats["plat"] == PRINCIPAL, "nom"].iloc[0])
+        tots |= set(menu.plats["nom"])
+        assert menu.minuts_totals <= 180
+    assert len(principals) >= 5
+    assert len(tots) >= 20
+
+
+def test_random_still_prefers_better_rated(games):
+    import collections
+    c = collections.Counter()
+    for llavor in range(200):
+        menu = build_menu(games, minuts=60, jugadors=4, complexitat="Lleuger", max_jocs=1,
+                          llavor=llavor, minuts_preparacio=0)
+        c[menu.plats.iloc[0]["nom"]] += 1
+    # Lleuger B (nota 8) surt més que Lleuger C (nota 6.5)
+    assert c["Lleuger B"] > c["Lleuger C"]
+
+
+def test_last_played_and_avoid_recent(games):
+    plays = pd.DataFrame({
+        "Game ID": [5, 5, 4],
+        "Date": ["2026-12-01", "2026-10-01", "2026-06-01"],
+    })
+    g = add_last_played_fixture(games, plays)
+    per_nom = g.set_index("nom")["dies_sense_jugar"]
+    assert per_nom["Lleuger B"] == 7
+    assert per_nom["Lleuger A"] == 190
+    assert pd.isna(per_nom["Lleuger C"])
+
+    sense = build_menu(g, minuts=60, jugadors=4, complexitat="Lleuger", max_jocs=1, minuts_preparacio=0)
+    amb = build_menu(g, minuts=60, jugadors=4, complexitat="Lleuger", max_jocs=1, minuts_preparacio=0,
+                     evitar_recents=True)
+    assert sense.plats.iloc[0]["nom"] == "Lleuger B"
+    assert amb.plats.iloc[0]["nom"] != "Lleuger B"
+
+
+def add_last_played_fixture(games, plays):
+    from session_menu import add_last_played
+    return add_last_played(games, plays, avui="2026-12-08")
+
+
+def test_last_played_without_plays(games):
+    from session_menu import add_last_played
+    assert add_last_played(games, None)["dies_sense_jugar"].isna().all()
+    assert add_last_played(games, pd.DataFrame({"x": [1]}))["dies_sense_jugar"].isna().all()

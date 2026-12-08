@@ -3,9 +3,14 @@ import streamlit as st
 from menu_export import TEMA_PER_DEFECTE, TEMES, render_png, to_text
 from datetime import time
 
-from session_menu import COMPLEXITATS, PERSONALITZAT, build_menu, custom_menu, horari, prepare_games
+import os
+import random
+
+from session_menu import COMPLEXITATS, PERSONALITZAT, add_last_played, build_menu, custom_menu, horari, prepare_games
 from utils import (
     COLLECTION_CSV,
+    PLAYS_CSV,
+    UPLOADED_PLAYS_KEY,
     UPLOADED_COLLECTION_KEY,
     load_shared_csv,
     uploaded_name,
@@ -29,7 +34,12 @@ if falten:
     st.error("⚠️ Al CSV de la col·lecció li falten columnes: " + ", ".join(falten))
     st.stop()
 
-games = prepare_games(raw)
+try:
+    plays = (load_shared_csv(UPLOADED_PLAYS_KEY, PLAYS_CSV)
+             if st.session_state.get(UPLOADED_PLAYS_KEY) or os.path.exists(PLAYS_CSV) else None)
+except Exception:  # un CSV de partides dolent no ha d'impedir fer el menú
+    plays = None
+games = add_last_played(prepare_games(raw), plays)
 
 # ------------------------------------------------------------------ preferències
 
@@ -56,12 +66,18 @@ with col2:
 with st.expander("Més opcions"):
     max_jocs = st.slider("Màxim de jocs al menú", 1, 6, 4)
     prioritzar_nous = st.checkbox("Prioritzar jocs per estrenar o poc jugats")
+    evitar_recents = st.checkbox(
+        "Evitar jocs jugats fa poc", value=True,
+        help="Resta punts als jocs jugats les últimes 2 setmanes (i menys als de l'últim mes), "
+             "segons el registre de partides.",
+    )
     excloure = st.multiselect("Treure del menú", sorted(games["nom"]))
 
-if "menu_llavor" not in st.session_state:
-    st.session_state["menu_llavor"] = None
+# Cada visita comença amb una proposta diferent; 🎲 en demana una altra
+if st.session_state.get("menu_llavor") is None:
+    st.session_state["menu_llavor"] = random.randrange(1_000_000)
 if mode == AUTOMATIC and st.button("🎲 Una altra proposta"):
-    st.session_state["menu_llavor"] = (st.session_state["menu_llavor"] or 0) + 1
+    st.session_state["menu_llavor"] += 1
 
 minuts = int(round(hores * 60))
 proposta = build_menu(
@@ -74,6 +90,7 @@ proposta = build_menu(
     prioritzar_nous=prioritzar_nous,
     excloure=excloure,
     llavor=st.session_state["menu_llavor"],
+    evitar_recents=evitar_recents,
 )
 
 # ------------------------------------------------------------------ menú a mida
@@ -163,6 +180,7 @@ for (_, plat), (de, a) in zip(menu.plats.iterrows(), hores_jocs):
 if mode == AUTOMATIC:
     st.caption(
         f"{menu.candidats} jocs de la col·lecció encaixen amb {int(jugadors)} jugadors i el temps disponible. "
+        "Es trien a l'atzar afavorint els que teniu més ben valorats. "
         "La durada de cada joc és la de BGG; el temps previst hi suma l'explicació i preparació."
     )
 else:

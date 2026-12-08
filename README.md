@@ -21,7 +21,7 @@ La pàgina **Menu sessio** (`pages/Menu_sessio.py`) proposa quins jocs de la col
 
 Amb la complexitat **Creixent** el menú va de més lleuger a més pesat: 🌱 escalfament, 🧗 pujada i 🏔️ el cim (un joc de pes 2,5 o més). Amb **Llarg → curt** es comença pel joc llarg (⏳) i es continua amb jocs cada cop més curts fins al ⚡ per tancar.
 
-Es reserva un temps d'explicació per joc, es poden prioritzar els jocs per estrenar, treure'n alguns i demanar una altra proposta amb 🎲. La lògica és a `session_menu.py` i fa servir el mateix `pages/collection.csv` que descarrega `scripts/download_bgg_data.py` (o el CSV pujat a la pàgina principal).
+La proposta es tria a l'atzar entre els jocs que encaixen, afavorint els que teniu més ben valorats (cada visita i cada 🎲 en dona una de diferent), i per defecte resta punts als jocs jugats les últimes setmanes segons el registre de partides. Es reserva un temps d'explicació per joc, es poden prioritzar els jocs per estrenar, treure'n alguns i demanar una altra proposta amb 🎲. La lògica és a `session_menu.py` i fa servir el mateix `pages/collection.csv` que descarrega `scripts/download_bgg_data.py` (o el CSV pujat a la pàgina principal).
 
 Amb **✍️ Fes-te'l a mida** tries tu els jocs (o parteixes de la proposta automàtica), canvies l'ordre i les durades en una taula i veus el temps previst, el temps lliure, l'horari de cada joc a partir de l'hora d'inici i avisos si algun joc no admet tants jugadors o si el menú no hi cap.
 

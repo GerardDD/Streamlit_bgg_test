@@ -131,14 +131,46 @@ def _dedup(out: pd.DataFrame) -> pd.DataFrame:
     return out.loc[out.index.isin(ordre.index)].reset_index(drop=True)
 
 
-def _puntuacio(df: pd.DataFrame, prioritzar_nous: bool, rng, varietat: float) -> pd.Series:
-    """Nota del joc (personal o de BGG) + bonus per jocs poc jugats + una mica d'atzar."""
+# Penalització per jocs jugats fa poc: (fins a quants dies, punts que es resten)
+PENALITZACIO_RECENTS = [(14, 2.0), (30, 1.0)]
+
+
+def add_last_played(games: pd.DataFrame, plays: pd.DataFrame | None, avui=None) -> pd.DataFrame:
+    """Afegeix `dies_sense_jugar` (dies des de l'última partida registrada; NaN si mai)."""
+    out = games.copy()
+    out["dies_sense_jugar"] = np.nan
+    if plays is None or not {"Game ID", "Date"} <= set(plays.columns):
+        return out
+    dates = pd.to_datetime(plays["Date"], errors="coerce")
+    ids = pd.to_numeric(plays["Game ID"], errors="coerce")
+    ultima = dates.groupby(ids).max().dropna()
+    avui = pd.Timestamp(avui or pd.Timestamp.today()).normalize()
+    dies = (avui - ultima).dt.days
+    out["dies_sense_jugar"] = out["objectid"].map(dies)
+    return out
+
+
+def _puntuacio(df: pd.DataFrame, prioritzar_nous: bool, evitar_recents: bool) -> pd.Series:
+    """Nota del joc (personal o de BGG) + bonus per jocs poc jugats − penalització si s'ha jugat fa poc."""
     s = df["nota"].astype(float).copy()
     if prioritzar_nous:
         s += np.where(df["partides"] == 0, 1.5, np.where(df["partides"] <= 2, 0.5, 0.0))
-    if varietat > 0:
-        s += rng.uniform(0, varietat, len(df))
+    if evitar_recents and "dies_sense_jugar" in df.columns:
+        dies = df["dies_sense_jugar"]
+        pen = pd.Series(0.0, index=df.index)
+        for limit, punts in reversed(PENALITZACIO_RECENTS):
+            pen = pen.where(~(dies <= limit), punts)
+        s -= pen
     return s
+
+
+def _tria(opcions: pd.DataFrame, puntuacio: pd.Series, rng, temperatura: float):
+    """Tria un joc. Sense atzar (temperatura 0) el de més puntuació; si no, a l'atzar
+    afavorint els millors: cada punt de més multiplica les opcions per e^(1/temperatura)."""
+    if temperatura <= 0:
+        return opcions.loc[puntuacio.idxmax()]
+    pesos = np.exp((puntuacio - puntuacio.max()) / temperatura).to_numpy()
+    return opcions.iloc[rng.choice(len(opcions), p=pesos / pesos.sum())]
 
 
 def build_menu(
@@ -152,18 +184,21 @@ def build_menu(
     excloure: list[str] | None = None,
     llavor: int | None = None,
     varietat: float = 1.0,
+    evitar_recents: bool = False,
 ) -> Menu:
     """Construeix el menú de la sessió.
 
     - `games`: sortida de `prepare_games`.
     - `complexitat`: nom de COMPLEXITATS o rang (pes mínim, pes màxim) per al plat principal.
-    - `llavor`: None → sempre la millor proposta; un enter → proposta alternativa reproduïble.
+    - `llavor`: None → sempre la millor proposta; un enter → proposta a l'atzar reproduïble,
+      que afavoreix els jocs més ben valorats (`varietat` = temperatura: com més alta, més barreja).
+    - `evitar_recents`: resta punts als jocs jugats fa poc (cal la columna de `add_last_played`).
     """
     lo, hi = COMPLEXITATS[complexitat] if isinstance(complexitat, str) else complexitat
     creixent = complexitat == CREIXENT
     decreixent = complexitat == LLARG_A_CURT
     rng = np.random.default_rng(llavor)
-    var = varietat if llavor is not None else 0.0
+    temperatura = varietat if llavor is not None else 0.0
     avisos: list[str] = []
 
     pool = games[
@@ -173,7 +208,7 @@ def build_menu(
     ]
     if excloure:
         pool = pool[~pool["nom"].isin(excloure)]
-    pool = pool.assign(puntuacio=_puntuacio(pool, prioritzar_nous, rng, var))
+    pool = pool.assign(puntuacio=_puntuacio(pool, prioritzar_nous, evitar_recents))
     candidats = len(pool)
 
     def buit():
@@ -193,7 +228,8 @@ def build_menu(
     llargs = principals[principals["minuts"] >= fraccio * (minuts - minuts_preparacio)]
     if not llargs.empty:
         principals = llargs
-    principal = principals.sort_values(["puntuacio", "minuts"], ascending=False).iloc[0]
+    principals = principals.sort_values(["puntuacio", "minuts"], ascending=False)
+    principal = _tria(principals, principals["puntuacio"], rng, temperatura)
 
     escollits = [principal.name]
     restant = minuts - principal["minuts"] - minuts_preparacio
@@ -224,7 +260,7 @@ def build_menu(
         if decreixent:
             dist = np.array([min(abs(d - x) for d in durades) for x in opcions["minuts"]])
             p = p - np.where(dist < SALT_MINUTS_DECREIXENT, 1.5, 0.0)
-        tria = opcions.loc[p.idxmax()]
+        tria = _tria(opcions, p, rng, temperatura)
         escollits.append(tria.name)
         pesos.append(tria["pes"])
         durades.append(tria["minuts"])
