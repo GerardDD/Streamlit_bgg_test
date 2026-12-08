@@ -12,6 +12,7 @@ Entre joc i joc es reserva un temps d'explicació i preparació.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, time, timedelta
 
 import numpy as np
 import pandas as pd
@@ -31,6 +32,7 @@ COMPLEXITATS = {
 }
 CREIXENT = "Creixent"
 LLARG_A_CURT = "Llarg → curt"
+PERSONALITZAT = "Personalitzat"
 
 APERITIU = "🥗 Aperitiu"
 PRINCIPAL = "🍖 Plat principal"
@@ -271,3 +273,46 @@ def _menu_llarg_a_curt(pool, principal, altres, minuts, minuts_preparacio, candi
     plats["plat"] = etiquetes
     plats["bgg"] = plats["objectid"].apply(bgg_url)
     return Menu(plats, minuts, minuts_preparacio, candidats, avisos)
+
+
+def custom_menu(
+    games: pd.DataFrame,
+    noms: list[str],
+    minuts: int,
+    jugadors: int,
+    minuts_preparacio: int = 10,
+    durades: dict[str, float] | None = None,
+) -> Menu:
+    """Menú triat a mà: els jocs `noms` en aquest ordre, amb durades opcionals pròpies.
+
+    No filtra res: avisa si algun joc no admet els jugadors o si el menú no hi cap.
+    """
+    avisos: list[str] = []
+    per_nom = games.drop_duplicates("nom").set_index("nom")
+    noms = [n for n in dict.fromkeys(noms) if n in per_nom.index]
+    plats = per_nom.loc[noms].reset_index() if noms else games.iloc[0:0].copy()
+    if durades:
+        plats["minuts"] = [float(durades.get(n, m)) for n, m in zip(plats["nom"], plats["minuts"])]
+    plats["plat"] = [f"Joc {i}" for i in range(1, len(plats) + 1)]
+    plats["bgg"] = plats["objectid"].apply(bgg_url) if len(plats) else pd.Series(dtype=object)
+    for _, p in plats.iterrows():
+        if not (p["min_jugadors"] <= jugadors <= p["max_jugadors"]):
+            avisos.append(
+                f"{p['nom']} és per a {int(p['min_jugadors'])}–{int(p['max_jugadors'])} jugadors i sou {jugadors}."
+            )
+    menu = Menu(plats.reset_index(drop=True), minuts, minuts_preparacio, len(plats), avisos)
+    if menu.minuts_lliures < 0:
+        avisos.append(f"El menú us fa passar {-menu.minuts_lliures} min del temps disponible.")
+    return menu
+
+
+def horari(menu: Menu, inici: time) -> list[tuple[str, str]]:
+    """(hora d'inici, hora de final) de cada joc, comptant l'explicació abans de cadascun."""
+    t = datetime.combine(datetime(2000, 1, 1), inici)
+    out = []
+    for m in menu.plats["minuts"]:
+        t += timedelta(minutes=menu.minuts_preparacio)
+        fi = t + timedelta(minutes=float(m))
+        out.append((t.strftime("%H:%M"), fi.strftime("%H:%M")))
+        t = fi
+    return out

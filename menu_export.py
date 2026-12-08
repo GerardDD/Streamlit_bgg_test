@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import io
+import re
 from dataclasses import dataclass
 
 from PIL import Image, ImageDraw, ImageFont
 
 from session_menu import (
-    APERITIU, CIM, CURTA, ESCALFAMENT, LLARG_A_CURT, LLARGA, MITJANA, POSTRES, PRINCIPAL, PUJADA, Menu,
+    APERITIU, CIM, CURTA, ESCALFAMENT, LLARG_A_CURT, LLARGA, MITJANA, PERSONALITZAT, horari, POSTRES, PRINCIPAL, PUJADA, Menu,
 )
 from utils import ACCENT
 
@@ -62,12 +63,18 @@ def _font(kind: str, size: int):
     return ImageFont.load_default(size=size)  # font inclosa a Pillow
 
 
+def _sense_emojis(text: str) -> str:
+    """Les fonts de la imatge no tenen emojis: es treuen."""
+    return re.sub(r"[^\w\s·'’:,.!?()\-–→]", "", text).strip()
+
+
 def _fmt_pes(pes) -> str:
     return f"{pes:.1f}".replace(".", ",") if pes == pes else "—"
 
 
-def _detalls(plat) -> str:
-    parts = [f"{int(plat['minuts'])} min", f"pes {_fmt_pes(plat['pes'])}"]
+def _detalls(plat, hores: tuple[str, str] | None = None) -> str:
+    parts = [f"{hores[0]}–{hores[1]}"] if hores else []
+    parts += [f"{int(plat['minuts'])} min", f"pes {_fmt_pes(plat['pes'])}"]
     if plat.get("mecanica") and plat["mecanica"] != "No informat":
         parts.append(str(plat["mecanica"]))
     if plat.get("partides") == 0:
@@ -91,7 +98,7 @@ def _seccions(menu: Menu):
     """[(títol de secció, [plats])] agrupant els plats consecutius de la mateixa secció."""
     out = []
     for _, plat in menu.plats.iterrows():
-        titol = SECCIONS.get(plat["plat"], str(plat["plat"]))
+        titol = SECCIONS.get(plat["plat"]) or _sense_emojis(str(plat["plat"])).upper()
         if out and out[-1][0] == titol:
             out[-1][1].append(plat)
         else:
@@ -102,12 +109,23 @@ def _seccions(menu: Menu):
 def subtitol(jugadors: int, minuts: int, complexitat: str) -> str:
     h, m = divmod(int(minuts), 60)
     temps = f"{h} h {m:02d} min" if h and m else (f"{h} h" if h else f"{m} min")
-    modalitat = "de llarg a curt" if complexitat == LLARG_A_CURT else f"complexitat {complexitat.lower()}"
+    modalitat = {LLARG_A_CURT: "de llarg a curt", PERSONALITZAT: "menú a mida"}.get(
+        complexitat, f"complexitat {complexitat.lower()}")
     return f"{jugadors} jugadors  ·  {temps}  ·  {modalitat}"
 
 
+def _peu(menu: Menu) -> str:
+    lliure = (f"lliure {menu.minuts_lliures} min" if menu.minuts_lliures >= 0
+              else f"us passeu {-menu.minuts_lliures} min")
+    return f"Temps previst {menu.minuts_totals} min (amb explicacions)  ·  {lliure}"
+
+
+def _hores(menu: Menu, inici):
+    return horari(menu, inici) if inici is not None else [None] * len(menu.plats)
+
+
 def render_png(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú de la sessió",
-               tema: str | Tema = TEMA_PER_DEFECTE) -> bytes:
+               tema: str | Tema = TEMA_PER_DEFECTE, inici=None) -> bytes:
     """Imatge PNG (1080 px d'amplada) del menú, llesta per compartir."""
     t = TEMES[tema] if isinstance(tema, str) else tema
     FONS, TINTA, SUAU, ACCENT = t.fons, t.tinta, t.suau, t.accent
@@ -126,15 +144,19 @@ def render_png(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú 
     blocs.append(("text", titol, f_titol, TINTA, 18))
     blocs.append(("text", subtitol(jugadors, menu.minuts_disponibles, complexitat), f_sub, SUAU, 40))
     blocs.append(("linia", None, None, ACCENT, 50))
+    hores = iter(_hores(menu, inici))
     for nom_seccio, plats in _seccions(menu):
         blocs.append(("text", "  ".join(nom_seccio), f_seccio, ACCENT, 22))
         for plat in plats:
+            h = next(hores)
             for linia in _wrap(mesura, str(plat["nom"]), f_joc, util):
                 blocs.append(("text", linia, f_joc, TINTA, 10))
-            blocs.append(("text", _detalls(plat), f_det, SUAU, 34))
+            for linia in _wrap(mesura, _detalls(plat, h), f_det, util):
+                blocs.append(("text", linia, f_det, SUAU, 6))
+            blocs.append(("espai", None, None, None, 28))
         blocs.append(("espai", None, None, None, 26))
     blocs.append(("linia", None, None, ACCENT, 34))
-    peu = f"Temps previst {menu.minuts_totals} min (amb explicacions)  ·  lliure {menu.minuts_lliures} min"
+    peu = _peu(menu)
     for linia in _wrap(mesura, peu, f_peu, util):
         blocs.append(("text", linia, f_peu, SUAU, 8))
     blocs.append(("text", "Bon profit i bones partides!", _font(negreta, 30), TINTA, 0))
@@ -174,17 +196,17 @@ def render_png(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú 
     return buf.getvalue()
 
 
-def to_text(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú de la sessió") -> str:
+def to_text(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú de la sessió", inici=None) -> str:
     """Text amb format de WhatsApp (*negreta*, _cursiva_) per enganxar al xat."""
     linies = [f"🍽️ *{titol}*", f"_{subtitol(jugadors, menu.minuts_disponibles, complexitat).replace('  ·  ', ' · ')}_", ""]
     seccio_anterior = None
-    for _, plat in menu.plats.iterrows():
+    for (_, plat), h in zip(menu.plats.iterrows(), _hores(menu, inici)):
         if plat["plat"] != seccio_anterior:
             if seccio_anterior is not None:
                 linies.append("")
             linies.append(f"*{plat['plat']}*")
             seccio_anterior = plat["plat"]
-        linies.append(f"• {plat['nom']} ({_detalls(plat).replace('  ·  ', ' · ')})")
-    linies += ["", f"⏱️ Temps previst: {menu.minuts_totals} min · lliure: {menu.minuts_lliures} min"]
+        linies.append(f"• {plat['nom']} ({_detalls(plat, h).replace('  ·  ', ' · ')})")
+    linies += ["", "⏱️ " + _peu(menu).replace("  ·  ", " · ")]
     return "\n".join(linies)
 

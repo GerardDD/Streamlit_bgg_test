@@ -23,6 +23,8 @@ Amb la complexitat **Creixent** el menú va de més lleuger a més pesat: 🌱 e
 
 Es reserva un temps d'explicació per joc, es poden prioritzar els jocs per estrenar, treure'n alguns i demanar una altra proposta amb 🎲. La lògica és a `session_menu.py` i fa servir el mateix `pages/collection.csv` que descarrega `scripts/download_bgg_data.py` (o el CSV pujat a la pàgina principal).
 
+Amb **✍️ Fes-te'l a mida** tries tu els jocs (o parteixes de la proposta automàtica), canvies l'ordre i les durades en una taula i veus el temps previst, el temps lliure, l'horari de cada joc a partir de l'hora d'inici i avisos si algun joc no admet tants jugadors o si el menú no hi cap.
+
 El menú es pot compartir: es descarrega com a imatge PNG (`menu_export.py`) amb cinc estils a triar (carta clàssica, clar, fosc, pissarra i taverna) o com a text amb format de WhatsApp per copiar i enganxar. La imatge fa servir la font DejaVu Serif, que `packages.txt` instal·la a Streamlit Community Cloud.
 
 ## Fonts de dades

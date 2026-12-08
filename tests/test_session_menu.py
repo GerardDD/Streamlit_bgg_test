@@ -118,6 +118,10 @@ def run(session=None):
     return at
 
 
+def radio(at, text):
+    return next(r for r in at.radio if text in r.label)
+
+
 def test_page_default_collection():
     at = run()
     assert not at.error
@@ -129,7 +133,7 @@ def test_page_interactions():
     at = run()
     at.number_input[0].set_value(2).run()
     at.slider[0].set_value(1.5).run()
-    at.radio[0].set_value("Lleuger").run()
+    radio(at, "Complexitat").set_value("Lleuger").run()
     assert not at.exception
     assert int(at.metric[1].value.split()[0]) <= 90
     at.button[0].click().run()
@@ -247,7 +251,7 @@ def test_menu_increasing_real_collection():
 
 def test_page_increasing_and_export():
     at = run()
-    at.radio[0].set_value("Creixent").run()
+    radio(at, "Complexitat").set_value("Creixent").run()
     assert not at.exception
     assert any("Cim" in m.value for m in at.markdown)
     assert at.code and "Escalfament" in at.code[0].value
@@ -281,7 +285,73 @@ def test_menu_long_to_short_real_collection():
 
 def test_page_long_to_short_and_export():
     at = run()
-    at.radio[0].set_value("Llarg → curt").run()
+    radio(at, "Complexitat").set_value("Llarg → curt").run()
     assert not at.exception
     assert any("Partida llarga" in m.value for m in at.markdown)
     assert at.code and "de llarg a curt" in at.code[0].value
+
+
+
+# ------------------------------------------------------------------ menú a mida
+
+def test_custom_menu_order_durations_and_warnings(games):
+    from session_menu import custom_menu
+
+    menu = custom_menu(games, ["Lleuger A", "Pesat Llarg", "Solitari"], minuts=180, jugadors=4,
+                       minuts_preparacio=10, durades={"Pesat Llarg": 150})
+    assert list(menu.plats["nom"]) == ["Lleuger A", "Pesat Llarg", "Solitari"]
+    assert list(menu.plats["plat"]) == ["Joc 1", "Joc 2", "Joc 3"]
+    assert menu.plats.iloc[1]["minuts"] == 150
+    assert menu.minuts_totals == 20 + 150 + 30 + 30
+    assert any("Solitari" in a and "1–1" in a for a in menu.avisos)
+    assert any("passar 50 min" in a for a in menu.avisos)
+
+
+def test_custom_menu_ignores_unknown_and_duplicates(games):
+    from session_menu import custom_menu
+
+    menu = custom_menu(games, ["Lleuger A", "No existeix", "Lleuger A"], minuts=60, jugadors=4)
+    assert list(menu.plats["nom"]) == ["Lleuger A"]
+    assert not menu.avisos
+
+
+def test_schedule(games):
+    from datetime import time
+    from session_menu import custom_menu, horari
+
+    menu = custom_menu(games, ["Lleuger A", "Mitjà Curt"], minuts=120, jugadors=4, minuts_preparacio=10)
+    assert horari(menu, time(17, 0)) == [("17:10", "17:30"), ("17:40", "18:25")]
+
+
+def test_export_custom_with_schedule_and_overtime(games):
+    import io
+    from datetime import time
+    from PIL import Image
+    from menu_export import render_png, to_text
+    from session_menu import PERSONALITZAT, custom_menu
+
+    menu = custom_menu(games, ["Pesat Llarg", "Mitjà Gran"], minuts=180, jugadors=4)
+    text = to_text(menu, 4, PERSONALITZAT, inici=time(17, 0))
+    assert "menú a mida" in text and "*Joc 1*" in text
+    assert "17:10–20:10" in text
+    assert "us passeu 110 min" in text
+    img = Image.open(io.BytesIO(render_png(menu, 4, PERSONALITZAT, inici=time(17, 0))))
+    assert img.width == 1080
+
+
+def test_page_custom_menu():
+    at = run()
+    radio(at, "Com vols").set_value("✍️ Fes-te'l a mida").run()
+    assert not at.exception
+    assert any("Tria uns quants jocs" in i.value for i in at.info)
+
+    next(b for b in at.button if "Partir" in b.label).click().run()
+    assert not at.exception
+    escollits = at.multiselect[-1].value
+    assert len(escollits) >= 1
+    assert any("Joc 1" in m.value for m in at.markdown)
+    assert at.code and "menú a mida" in at.code[0].value
+
+    at.multiselect[-1].set_value(escollits[:1]).run()
+    assert not at.exception
+    assert int(at.metric[0].value) == 1

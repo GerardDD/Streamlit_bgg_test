@@ -1,7 +1,9 @@
 import streamlit as st
 
 from menu_export import TEMA_PER_DEFECTE, TEMES, render_png, to_text
-from session_menu import COMPLEXITATS, build_menu, prepare_games
+from datetime import time
+
+from session_menu import COMPLEXITATS, PERSONALITZAT, build_menu, custom_menu, horari, prepare_games
 from utils import (
     COLLECTION_CSV,
     UPLOADED_COLLECTION_KEY,
@@ -31,10 +33,15 @@ games = prepare_games(raw)
 
 # ------------------------------------------------------------------ preferències
 
+AUTOMATIC = "🤖 Proposta automàtica"
+A_MIDA = "✍️ Fes-te'l a mida"
+mode = st.radio("Com vols fer el menú?", [AUTOMATIC, A_MIDA], horizontal=True)
+
 col1, col2 = st.columns(2)
 with col1:
     jugadors = st.number_input("👥 Jugadors", min_value=1, max_value=20, value=4, step=1)
     hores = st.slider("⏱️ Temps disponible (hores)", min_value=0.5, max_value=8.0, value=3.0, step=0.25)
+    inici = st.time_input("🕐 Hora d'inici", value=time(17, 0), step=900)
 with col2:
     complexitat = st.radio(
         "🧠 Complexitat i ordre",
@@ -53,12 +60,13 @@ with st.expander("Més opcions"):
 
 if "menu_llavor" not in st.session_state:
     st.session_state["menu_llavor"] = None
-if st.button("🎲 Una altra proposta"):
+if mode == AUTOMATIC and st.button("🎲 Una altra proposta"):
     st.session_state["menu_llavor"] = (st.session_state["menu_llavor"] or 0) + 1
 
-menu = build_menu(
+minuts = int(round(hores * 60))
+proposta = build_menu(
     games,
-    minuts=int(round(hores * 60)),
+    minuts=minuts,
     jugadors=int(jugadors),
     complexitat=complexitat,
     minuts_preparacio=preparacio,
@@ -68,6 +76,63 @@ menu = build_menu(
     llavor=st.session_state["menu_llavor"],
 )
 
+# ------------------------------------------------------------------ menú a mida
+
+if mode == AUTOMATIC:
+    menu, modalitat = proposta, complexitat
+else:
+    modalitat = PERSONALITZAT
+    st.subheader("✍️ El teu menú")
+    if st.button("↪️ Partir de la proposta automàtica"):
+        st.session_state["menu_a_mida"] = list(proposta.plats["nom"])
+
+    info = games.drop_duplicates("nom").set_index("nom")
+
+    def etiqueta(nom):
+        g = info.loc[nom]
+        avis = "" if g["min_jugadors"] <= jugadors <= g["max_jugadors"] else " ⚠️"
+        return f"{nom} · {int(g['minuts'])} min · {int(g['min_jugadors'])}–{int(g['max_jugadors'])} j{avis}"
+
+    escollits = st.multiselect(
+        "Tria els jocs (en l'ordre que els voleu jugar)",
+        sorted(info.index),
+        key="menu_a_mida",
+        format_func=etiqueta,
+        placeholder="Escriu per cercar un joc...",
+    )
+    if not escollits:
+        st.info("Tria uns quants jocs, o parteix de la proposta automàtica i canvia el que vulguis.")
+        st.stop()
+
+    taula = info.loc[escollits, ["minuts", "pes", "min_jugadors", "max_jugadors"]].reset_index()
+    taula.insert(0, "ordre", range(1, len(taula) + 1))
+    editada = st.data_editor(
+        taula,
+        key=f"editor_{hash(tuple(escollits))}",
+        hide_index=True,
+        width="stretch",
+        disabled=["nom", "pes", "min_jugadors", "max_jugadors"],
+        column_config={
+            "ordre": st.column_config.NumberColumn("Ordre", min_value=1, step=1,
+                                                   help="Canvia els números per reordenar"),
+            "nom": "Joc",
+            "minuts": st.column_config.NumberColumn("Minuts", min_value=1, step=5,
+                                                    help="Ajusta la durada si la de BGG no us quadra"),
+            "pes": st.column_config.NumberColumn("Pes", format="%.1f"),
+            "min_jugadors": "Mín. j.",
+            "max_jugadors": "Màx. j.",
+        },
+    )
+    editada = editada.sort_values("ordre", kind="stable")
+    menu = custom_menu(
+        games,
+        list(editada["nom"]),
+        minuts=minuts,
+        jugadors=int(jugadors),
+        minuts_preparacio=preparacio,
+        durades=dict(zip(editada["nom"], editada["minuts"])),
+    )
+
 # ------------------------------------------------------------------ menú
 
 for avis in menu.avisos:
@@ -76,32 +141,40 @@ for avis in menu.avisos:
 if menu.plats.empty:
     st.stop()
 
-m1, m2, m3 = st.columns(3)
+hores_jocs = horari(menu, inici)
+final = hores_jocs[-1][1]
+m1, m2, m3, m4 = st.columns(4)
 m1.metric("Jocs", len(menu.plats))
 m2.metric("Temps previst", f"{menu.minuts_totals} min")
 m3.metric("Temps lliure", f"{menu.minuts_lliures} min")
+m4.metric("Acabeu a les", final)
 
-for _, plat in menu.plats.iterrows():
+for (_, plat), (de, a) in zip(menu.plats.iterrows(), hores_jocs):
     with st.container(border=True):
         st.markdown(f"**{plat['plat']}** · [{plat['nom']}]({plat['bgg']})" if plat["bgg"] else
                     f"**{plat['plat']}** · {plat['nom']}")
         pes = f"{plat['pes']:.1f}" if plat["pes"] == plat["pes"] else "—"
         estrena = " · 🆕 per estrenar" if plat["partides"] == 0 else f" · {plat['partides']} partides"
         st.caption(
-            f"⏱️ {int(plat['minuts'])} min · 🧠 pes {pes} · ⭐ {plat['nota']:.1f} · "
+            f"🕐 {de}–{a} · ⏱️ {int(plat['minuts'])} min · 🧠 pes {pes} · ⭐ {plat['nota']:.1f} · "
             f"👥 {int(plat['min_jugadors'])}–{int(plat['max_jugadors'])} · {plat['mecanica']}{estrena}"
         )
 
-st.caption(
-    f"{menu.candidats} jocs de la col·lecció encaixen amb {int(jugadors)} jugadors i el temps disponible. "
-    "La durada de cada joc és la de BGG; el temps previst hi suma l'explicació i preparació."
-)
+if mode == AUTOMATIC:
+    st.caption(
+        f"{menu.candidats} jocs de la col·lecció encaixen amb {int(jugadors)} jugadors i el temps disponible. "
+        "La durada de cada joc és la de BGG; el temps previst hi suma l'explicació i preparació."
+    )
+else:
+    st.caption("L'horari compta l'explicació i preparació abans de cada joc.")
 
 # ------------------------------------------------------------------ exportar
 
 st.subheader("📤 Compartir el menú")
 tema = st.radio("🎨 Estil de la imatge", list(TEMES), index=list(TEMES).index(TEMA_PER_DEFECTE), horizontal=True)
-imatge = render_png(menu, int(jugadors), complexitat, tema=tema)
+amb_hores = st.checkbox("Incloure l'horari", value=True)
+hora = inici if amb_hores else None
+imatge = render_png(menu, int(jugadors), modalitat, tema=tema, inici=hora)
 with st.expander("👀 Previsualitzar la imatge"):
     st.image(imatge, width="stretch")
 c1, c2 = st.columns(2)
@@ -112,7 +185,7 @@ c1.download_button(
     mime="image/png",
     width="stretch",
 )
-text_menu = to_text(menu, int(jugadors), complexitat)
+text_menu = to_text(menu, int(jugadors), modalitat, inici=hora)
 c2.download_button(
     "📝 Descarregar text",
     data=text_menu,
