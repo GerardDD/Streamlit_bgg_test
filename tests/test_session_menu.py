@@ -74,6 +74,47 @@ def test_menu_respects_max_games_and_exclusions(games):
     assert "Mitjà Gran" not in set(menu.plats["nom"])
 
 
+def test_menu_includes_forced_games(games):
+    menu = build_menu(games, minuts=180, jugadors=4, complexitat="Mitjà", incloure=["Lleuger C"])
+    assert "Lleuger C" in set(menu.plats["nom"])
+    assert menu.minuts_totals <= 180
+    # El principal continua sent un joc de pes mitjà
+    assert menu.plats.loc[menu.plats["plat"] == PRINCIPAL, "pes"].between(2, 3).all()
+
+
+def test_menu_forced_game_in_range_becomes_main(games):
+    menu = build_menu(games, minuts=180, jugadors=4, complexitat="Mitjà", incloure=["Mitjà Curt"])
+    assert menu.plats.loc[menu.plats["plat"] == PRINCIPAL, "nom"].iloc[0] == "Mitjà Curt"
+
+
+def test_menu_forced_game_wins_over_exclusion_and_warns(games):
+    menu = build_menu(games, minuts=120, jugadors=4, incloure=["Solitari"], excloure=["Solitari"])
+    assert "Solitari" in set(menu.plats["nom"])
+    assert any("Solitari" in a and "sou 4" in a for a in menu.avisos)
+
+
+def test_menu_forced_games_leave_room(games):
+    # Amb Pesat Llarg (180) + preparació, en 240 min només hi cap un acompanyament curt
+    menu = build_menu(games, minuts=240, jugadors=4, complexitat="Lleuger", incloure=["Pesat Llarg"])
+    assert "Pesat Llarg" in set(menu.plats["nom"])
+    assert menu.minuts_totals <= 240
+
+
+def test_menu_forced_games_keep_order_modes(games):
+    from session_menu import LLARG_A_CURT
+    menu = build_menu(games, minuts=360, jugadors=4, complexitat="Creixent", incloure=["Pesat Llarg"])
+    assert list(menu.plats["pes"]) == sorted(menu.plats["pes"])
+    menu = build_menu(games, minuts=300, jugadors=4, complexitat=LLARG_A_CURT, incloure=["Pesat Llarg"])
+    durades = list(menu.plats["minuts"])
+    assert durades == sorted(durades, reverse=True) and durades[0] == 180
+
+
+def test_menu_forced_games_over_time_warns(games):
+    menu = build_menu(games, minuts=60, jugadors=4, incloure=["Pesat Llarg"])
+    assert list(menu.plats["nom"]) == ["Pesat Llarg"]
+    assert any("190 min" in a for a in menu.avisos)
+
+
 def test_menu_no_games_for_players(games):
     menu = build_menu(games, minuts=180, jugadors=12)
     assert menu.plats.empty
@@ -439,3 +480,14 @@ def test_export_with_and_without_decoration(games):
         assert amb.mode == "RGB" and amb.height > sense.height
         # La decoració afegeix colors al fons
         assert len(amb.getcolors(1 << 20)) > len(sense.getcolors(1 << 20))
+
+
+def test_page_include_and_exclude():
+    at = run()
+    inc = next(m for m in at.multiselect if m.label == "Incloure al menú")
+    nom = inc.options[0]
+    inc.set_value([nom]).run()
+    assert not at.exception
+    assert any(nom in m.value for m in at.markdown)
+    exc = next(m for m in at.multiselect if m.label == "Treure del menú")
+    assert nom not in exc.options

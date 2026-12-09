@@ -182,6 +182,7 @@ def build_menu(
     max_jocs: int = 4,
     prioritzar_nous: bool = False,
     excloure: list[str] | None = None,
+    incloure: list[str] | None = None,
     llavor: int | None = None,
     varietat: float = 1.0,
     evitar_recents: bool = False,
@@ -193,6 +194,8 @@ def build_menu(
     - `llavor`: None → sempre la millor proposta; un enter → proposta a l'atzar reproduïble,
       que afavoreix els jocs més ben valorats (`varietat` = temperatura: com més alta, més barreja).
     - `evitar_recents`: resta punts als jocs jugats fa poc (cal la columna de `add_last_played`).
+    - `incloure`: jocs que han de sortir sí o sí al menú (encara que no encaixin amb els jugadors
+      o el temps, amb un avís); la resta del menú s'omple amb el temps que quedi.
     """
     lo, hi = COMPLEXITATS[complexitat] if isinstance(complexitat, str) else complexitat
     creixent = complexitat == CREIXENT
@@ -201,15 +204,30 @@ def build_menu(
     temperatura = varietat if llavor is not None else 0.0
     avisos: list[str] = []
 
+    incloure = [n for n in dict.fromkeys(incloure or []) if n in set(games["nom"])]
+    forcat = games["nom"].isin(incloure)
     pool = games[
-        (games["min_jugadors"] <= jugadors)
-        & (games["max_jugadors"] >= jugadors)
-        & (games["minuts"] + minuts_preparacio <= minuts)
+        (
+            (games["min_jugadors"] <= jugadors)
+            & (games["max_jugadors"] >= jugadors)
+            & (games["minuts"] + minuts_preparacio <= minuts)
+        )
+        | forcat
     ]
     if excloure:
-        pool = pool[~pool["nom"].isin(excloure)]
+        pool = pool[~pool["nom"].isin(excloure) | pool["nom"].isin(incloure)]
     pool = pool.assign(puntuacio=_puntuacio(pool, prioritzar_nous, evitar_recents))
     candidats = len(pool)
+
+    forcats = pool[pool["nom"].isin(incloure)].drop_duplicates("nom")
+    for _, g in forcats.iterrows():
+        if not (g["min_jugadors"] <= jugadors <= g["max_jugadors"]):
+            avisos.append(f"{g['nom']} és per a {int(g['min_jugadors'])}–{int(g['max_jugadors'])} "
+                          f"jugadors i sou {jugadors}, però l'has inclòs igualment.")
+    temps_forcats = float((forcats["minuts"] + minuts_preparacio).sum())
+    if temps_forcats > minuts:
+        avisos.append(f"Els jocs que vols incloure ja sumen {int(temps_forcats)} min "
+                      f"(amb la preparació) i només en teniu {minuts}.")
 
     def buit():
         return Menu(pool.iloc[0:0].assign(plat=pd.Series(dtype=str)), minuts, minuts_preparacio, candidats, avisos)
@@ -218,22 +236,36 @@ def build_menu(
         avisos.append(f"Cap joc de la col·lecció admet {jugadors} jugadors en {minuts} minuts.")
         return buit()
 
-    # 1) Plat principal: dins la complexitat, preferint els que omplen bona part de la sessió
-    principals = pool[pool["pes"].between(lo, hi)]
-    if principals.empty:
-        avisos.append("Cap joc encaixa amb la complexitat demanada; s'ha triat el més proper.")
-        dist = (pool["pes"].clip(lower=lo, upper=hi) - pool["pes"]).abs().fillna(5)
-        principals = pool[dist == dist.min()]
+    # 1) Plat principal: dins la complexitat, preferint els que omplen bona part de la sessió.
+    #    Si hi ha jocs inclosos dins la complexitat, el principal és un d'ells; si no, es busca
+    #    entre la resta un que hi càpiga deixant lloc als inclosos.
     fraccio = FRACCIO_CIM if creixent else FRACCIO_PRINCIPAL
-    llargs = principals[principals["minuts"] >= fraccio * (minuts - minuts_preparacio)]
-    if not llargs.empty:
-        principals = llargs
-    principals = principals.sort_values(["puntuacio", "minuts"], ascending=False)
-    principal = _tria(principals, principals["puntuacio"], rng, temperatura)
 
-    escollits = [principal.name]
-    restant = minuts - principal["minuts"] - minuts_preparacio
-    mecaniques = {principal["mecanica"]}
+    def tria_principal(opcions, avisar=True):
+        principals = opcions[opcions["pes"].between(lo, hi)]
+        if principals.empty:
+            if avisar:
+                avisos.append("Cap joc encaixa amb la complexitat demanada; s'ha triat el més proper.")
+            dist = (opcions["pes"].clip(lower=lo, upper=hi) - opcions["pes"]).abs().fillna(5)
+            principals = opcions[dist == dist.min()]
+        llargs = principals[principals["minuts"] >= fraccio * (minuts - minuts_preparacio)]
+        if not llargs.empty:
+            principals = llargs
+        principals = principals.sort_values(["puntuacio", "minuts"], ascending=False)
+        return _tria(principals, principals["puntuacio"], rng, temperatura)
+
+    lliures = pool[~pool.index.isin(forcats.index)]
+    if forcats.empty:
+        principal = tria_principal(pool)
+    elif forcats["pes"].between(lo, hi).any() or len(forcats) >= max_jocs:
+        principal = tria_principal(forcats, avisar=False)
+    else:
+        caben = lliures[lliures["minuts"] + minuts_preparacio <= minuts - temps_forcats]
+        principal = tria_principal(caben if not caben.empty else forcats, avisar=not caben.empty)
+
+    escollits = [principal.name] + [i for i in forcats.index if i != principal.name]
+    restant = minuts - float((pool.loc[escollits, "minuts"] + minuts_preparacio).sum())
+    mecaniques = set(pool.loc[escollits, "mecanica"])
 
     # 2) Acompanyaments: lleugers i amb mecàniques diferents, mentre hi hagi temps.
     #    En complexitat creixent poden arribar fins al pes del cim, i es busquen pesos variats.
@@ -241,8 +273,8 @@ def build_menu(
     sostre = 5.0 if (creixent or decreixent) else PES_MAX_ACOMPANYAMENT
     pes_max = min(sostre, principal["pes"]) if pd.notna(principal["pes"]) and not decreixent else sostre
     durada_max = principal["minuts"] - 1 if decreixent else np.inf
-    durades = [principal["minuts"]]
-    pesos = [principal["pes"]]
+    durades = list(pool.loc[escollits, "minuts"])
+    pesos = list(pool.loc[escollits, "pes"])
     while len(escollits) < max_jocs:
         opcions = pool[
             ~pool.index.isin(escollits)
@@ -287,8 +319,11 @@ def build_menu(
 
 def _menu_creixent(pool, principal, altres, minuts, minuts_preparacio, candidats, avisos) -> Menu:
     """Ordena de menys a més pes i acaba amb el cim (el joc principal)."""
-    ordre = pool.loc[altres].sort_values(["pes", "minuts"], na_position="first")
-    plats = pd.concat([ordre, pool.loc[[principal.name]]]).reset_index(drop=True)
+    # Els jocs inclosos a mà poden pesar més que el principal: s'ordena tot per pes
+    plats = (pool.loc[altres + [principal.name]]
+             .assign(_cim=lambda d: d.index == principal.name)
+             .sort_values(["pes", "_cim", "minuts"], na_position="first")
+             .drop(columns="_cim").reset_index(drop=True))
     etiquetes = [PUJADA] * len(plats)
     etiquetes[-1] = CIM
     if len(plats) > 1:
@@ -300,8 +335,11 @@ def _menu_creixent(pool, principal, altres, minuts, minuts_preparacio, candidats
 
 def _menu_llarg_a_curt(pool, principal, altres, minuts, minuts_preparacio, candidats, avisos) -> Menu:
     """Comença pel joc llarg (el principal) i continua de més a menys durada."""
-    ordre = pool.loc[altres].sort_values(["minuts", "pes"], ascending=False, na_position="last")
-    plats = pd.concat([pool.loc[[principal.name]], ordre]).reset_index(drop=True)
+    # Els jocs inclosos a mà poden durar més que el principal: s'ordena tot per durada
+    plats = (pool.loc[[principal.name] + altres]
+             .assign(_primer=lambda d: d.index == principal.name)
+             .sort_values(["minuts", "_primer", "pes"], ascending=False, na_position="last", kind="stable")
+             .drop(columns="_primer").reset_index(drop=True))
     etiquetes = [MITJANA] * len(plats)
     etiquetes[0] = LLARGA
     if len(plats) > 1:

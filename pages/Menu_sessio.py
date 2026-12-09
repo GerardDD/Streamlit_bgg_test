@@ -71,7 +71,18 @@ with st.expander("Més opcions"):
         help="Resta punts als jocs jugats les últimes 2 setmanes (i menys als de l'últim mes), "
              "segons el registre de partides.",
     )
-    excloure = st.multiselect("Treure del menú", sorted(games["nom"]))
+    # Un joc no pot ser alhora a «incloure» i a «treure»: cada llista amaga el que ja és a l'altra
+    incloure = st.multiselect(
+        "Incloure al menú",
+        sorted(set(games["nom"]) - set(st.session_state.get("menu_excloure", []))),
+        key="menu_incloure",
+        help="Aquests jocs sortiran segur al menú; la resta s'omple amb el temps que quedi.",
+    )
+    excloure = st.multiselect(
+        "Treure del menú",
+        sorted(set(games["nom"]) - set(incloure)),
+        key="menu_excloure",
+    )
 
 # Cada visita comença amb una proposta diferent; 🎲 en demana una altra
 if st.session_state.get("menu_llavor") is None:
@@ -89,6 +100,7 @@ proposta = build_menu(
     max_jocs=max_jocs,
     prioritzar_nous=prioritzar_nous,
     excloure=excloure,
+    incloure=incloure,
     llavor=st.session_state["menu_llavor"],
     evitar_recents=evitar_recents,
 )
