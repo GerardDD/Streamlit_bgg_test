@@ -17,7 +17,7 @@ from datetime import datetime, time, timedelta
 import numpy as np
 import pandas as pd
 
-from utils import bgg_url, clean_mechanics
+from utils import bgg_url, clean_mechanics, correjocs_url
 
 # Nivells de complexitat (pes de BGG, d'1 a 5)
 COMPLEXITATS = {
@@ -313,7 +313,7 @@ def build_menu(
     if len(acomp) > 1:
         files.append(acomp.iloc[1:].assign(plat=POSTRES))
     plats = pd.concat(files).reset_index(drop=True)
-    plats["bgg"] = plats["objectid"].apply(bgg_url)
+    _enllacos(plats)
     return Menu(plats, minuts, minuts_preparacio, candidats, avisos)
 
 
@@ -329,7 +329,7 @@ def _menu_creixent(pool, principal, altres, minuts, minuts_preparacio, candidats
     if len(plats) > 1:
         etiquetes[0] = ESCALFAMENT
     plats["plat"] = etiquetes
-    plats["bgg"] = plats["objectid"].apply(bgg_url)
+    _enllacos(plats)
     return Menu(plats, minuts, minuts_preparacio, candidats, avisos)
 
 
@@ -345,8 +345,18 @@ def _menu_llarg_a_curt(pool, principal, altres, minuts, minuts_preparacio, candi
     if len(plats) > 1:
         etiquetes[-1] = CURTA
     plats["plat"] = etiquetes
-    plats["bgg"] = plats["objectid"].apply(bgg_url)
+    _enllacos(plats)
     return Menu(plats, minuts, minuts_preparacio, candidats, avisos)
+
+
+def _enllacos(plats: pd.DataFrame) -> None:
+    """Afegeix l'enllaç a BGG i, si el joc hi té fitxa, a correjocs.cat."""
+    if not len(plats):
+        plats["bgg"] = pd.Series(dtype=object)
+        plats["correjocs"] = pd.Series(dtype=object)
+        return
+    plats["bgg"] = plats["objectid"].apply(bgg_url)
+    plats["correjocs"] = [correjocs_url(i, n) for i, n in zip(plats["objectid"], plats["nom"])]
 
 
 def custom_menu(
@@ -368,7 +378,7 @@ def custom_menu(
     if durades:
         plats["minuts"] = [float(durades.get(n, m)) for n, m in zip(plats["nom"], plats["minuts"])]
     plats["plat"] = [f"Joc {i}" for i in range(1, len(plats) + 1)]
-    plats["bgg"] = plats["objectid"].apply(bgg_url) if len(plats) else pd.Series(dtype=object)
+    _enllacos(plats)
     for _, p in plats.iterrows():
         if not (p["min_jugadors"] <= jugadors <= p["max_jugadors"]):
             avisos.append(

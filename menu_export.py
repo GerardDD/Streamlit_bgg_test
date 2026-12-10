@@ -219,6 +219,8 @@ def to_text(menu: Menu, jugadors: int, complexitat: str, titol: str = "Menú de 
             linies.append(f"*{plat['plat']}*")
             seccio_anterior = plat["plat"]
         linies.append(f"• {plat['nom']} ({_detalls(plat, h).replace('  ·  ', ' · ')})")
+        if isinstance(plat.get("correjocs"), str):
+            linies.append(f"  📖 {plat['correjocs']}")
     linies += ["", "⏱️ " + _peu(menu).replace("  ·  ", " · ")]
     return "\n".join(linies)
 

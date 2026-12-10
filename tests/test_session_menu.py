@@ -491,3 +491,41 @@ def test_page_include_and_exclude():
     assert any(nom in m.value for m in at.markdown)
     exc = next(m for m in at.multiselect if m.label == "Treure del menú")
     assert nom not in exc.options
+
+
+# ------------------------------------------------------------------ correjocs.cat
+
+def test_correjocs_url_per_id_i_per_nom():
+    from utils import correjocs_url
+
+    # Per id de BGG, encara que el nom de la col·lecció sigui en anglès
+    assert correjocs_url(146228, "1714: The Case of the Catalans") == \
+        "https://correjocs.cat/jocs/1714-el-cas-dels-catalans/"
+    # Pel nom, sense importar majúscules, accents ni puntuació
+    assert correjocs_url(None, "pam tomaquet") == "https://correjocs.cat/jocs/pam-tomaquet/"
+    assert correjocs_url(float("nan"), "Calçotada Wars") == "https://correjocs.cat/jocs/calcotada-wars/"
+    # Jocs sense fitxa, i seqüeles que no són el mateix joc
+    assert correjocs_url(13, "Catan") is None
+    assert correjocs_url(190220, "La Fallera Calavera 2: els ingredients de la discòrdia") is None
+
+
+def test_menu_enllaca_correjocs():
+    from menu_export import to_text
+    from session_menu import custom_menu
+
+    files = ROWS + ["Shikoku,250781,1,standalone,2,4,45,2.0,8,7,1,Cartes"]
+    from io import StringIO
+    games = prepare_games(pd.read_csv(StringIO(COLS + "\n" + "\n".join(files) + "\n")))
+    menu = custom_menu(games, ["Shikoku", "Lleuger A"], minuts=120, jugadors=4)
+    enllacos = dict(zip(menu.plats["nom"], menu.plats["correjocs"]))
+    assert enllacos["Shikoku"] == "https://correjocs.cat/jocs/shikoku/"
+    assert pd.isna(enllacos["Lleuger A"])
+    text = to_text(menu, 4, "Personalitzat")
+    assert "📖 https://correjocs.cat/jocs/shikoku/" in text
+    assert text.count("correjocs.cat") == 1
+
+
+def test_menu_automatic_te_columna_correjocs(games):
+    menu = build_menu(games, minuts=180, jugadors=4, complexitat="Mitjà")
+    assert "correjocs" in menu.plats.columns
+    assert menu.plats["correjocs"].isna().all()

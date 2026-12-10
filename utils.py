@@ -1,5 +1,6 @@
 """Funcions compartides entre les pàgines de l'app."""
 import io
+import re
 
 import pandas as pd
 import streamlit as st
@@ -100,6 +101,56 @@ def bgg_url(objectid) -> str:
     if pd.isna(objectid):
         return None
     return f"https://boardgamegeek.com/boardgame/{int(objectid)}"
+
+
+# Jocs amb fitxa a correjocs.cat (catàleg de jocs d'autoria catalana o en català).
+# slug de la fitxa → (ids de BGG coneguts, noms amb què poden sortir a la col·lecció)
+CORREJOCS = {
+    "1714-el-cas-dels-catalans": ({146228}, ["1714: El Cas dels Catalans", "1714: The Case of the Catalans"]),
+    "alakazum": (set(), ["Alakazum! Bruixes i tradicions", "Alakazum!", "Alakazum! Witches and Traditions"]),
+    "baralletres": (set(), ["Baralletres"]),
+    "barcelona": (set(), ["Barcelona"]),
+    "broad-lines": (set(), ["Broad Lines"]),
+    "calcotada-wars": (set(), ["Calçotada Wars"]),
+    "castellers-2017": (set(), ["Castellers!", "Castellers"]),
+    "castle-party": (set(), ["Castle Party"]),
+    "el-niu-del-cucut": (set(), ["El niu del cucut"]),
+    "la-fallera-calavera": ({151446}, ["La Fallera Calavera"]),
+    "nan-cucut": (set(), ["Nan Cucut"]),
+    "paella-park": (set(), ["Paella Park"]),
+    "pam-tomaquet": (set(), ["PAM! Tomàquet", "PAM Tomàquet"]),
+    "panda-spin": ({417323}, ["Panda Spin"]),
+    "panots": (set(), ["Panots"]),
+    "peix-al-cove": (set(), ["Peix al Cove"]),
+    "ratzzia": (set(), ["Ratzzia"]),
+    "shikoku": ({250781}, ["Shikoku"]),
+    "take-a-seat": ({352485}, ["Take a Seat"]),
+    "the-red-cathedral": (set(), ["The Red Cathedral", "La Catedral Roja", "La Catedral Vermella"]),
+    "the-white-castle": ({371942}, ["The White Castle", "El Castell Blanc"]),
+    "victus-el-joc-de-cartes": (set(), ["Victus: El joc de cartes", "Victus: The Card Game"]),
+    "zoom-in-barcelona": (set(), ["Zoom in Barcelona"]),
+}
+
+
+def _nom_normalitzat(nom) -> str:
+    """Minúscules, sense accents ni puntuació: «PAM! Tomàquet» → «pam tomaquet»."""
+    import unicodedata
+    s = unicodedata.normalize("NFKD", str(nom)).encode("ascii", "ignore").decode().lower()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", s).split())
+
+
+_CORREJOCS_PER_ID = {i: slug for slug, (ids, _) in CORREJOCS.items() for i in ids}
+_CORREJOCS_PER_NOM = {_nom_normalitzat(n): slug for slug, (_, noms) in CORREJOCS.items() for n in noms}
+
+
+def correjocs_url(objectid=None, nom=None) -> str | None:
+    """Fitxa del joc a correjocs.cat, si n'hi ha: primer per id de BGG i, si no, pel nom."""
+    slug = None
+    if objectid is not None and not pd.isna(objectid):
+        slug = _CORREJOCS_PER_ID.get(int(objectid))
+    if slug is None and nom is not None and not pd.isna(nom):
+        slug = _CORREJOCS_PER_NOM.get(_nom_normalitzat(nom))
+    return f"https://correjocs.cat/jocs/{slug}/" if slug else None
 
 
 def style_plotly(fig):

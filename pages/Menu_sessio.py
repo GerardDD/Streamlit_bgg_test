@@ -180,8 +180,11 @@ m4.metric("Acabeu a les", final)
 
 for (_, plat), (de, a) in zip(menu.plats.iterrows(), hores_jocs):
     with st.container(border=True):
-        st.markdown(f"**{plat['plat']}** · [{plat['nom']}]({plat['bgg']})" if plat["bgg"] else
-                    f"**{plat['plat']}** · {plat['nom']}")
+        titol = (f"**{plat['plat']}** · [{plat['nom']}]({plat['bgg']})" if plat["bgg"] else
+                 f"**{plat['plat']}** · {plat['nom']}")
+        if isinstance(plat.get("correjocs"), str):
+            titol += f" · [📖 Fitxa a correjocs.cat]({plat['correjocs']})"
+        st.markdown(titol)
         pes = f"{plat['pes']:.1f}" if plat["pes"] == plat["pes"] else "—"
         estrena = " · 🆕 per estrenar" if plat["partides"] == 0 else f" · {plat['partides']} partides"
         st.caption(
