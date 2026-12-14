@@ -121,6 +121,23 @@ def test_menu_no_games_for_players(games):
     assert menu.avisos and "12 jugadors" in menu.avisos[0]
 
 
+def test_player_margin_accepts_games_slightly_too_small(games):
+    # Lleuger A és fins a 8: amb 10 jugadors només hi entra amb un marge de 2 o més
+    assert build_menu(games, minuts=180, jugadors=10).plats.empty
+    assert build_menu(games, minuts=180, jugadors=10, marge_jugadors=1).plats.empty
+    menu = build_menu(games, minuts=180, jugadors=10, marge_jugadors=2)
+    assert list(menu.plats["nom"]) == ["Lleuger A"]
+    assert any("Lleuger A" in a and "fins a 8" in a for a in menu.avisos)
+    # El marge només afecta el màxim: no afegeix jocs amb un mínim massa alt
+    assert "Lleuger B" not in set(build_menu(games, minuts=180, jugadors=2, marge_jugadors=4).plats["nom"])
+
+
+def test_player_margin_prefers_games_that_fit_everyone(games):
+    # Amb 5 jugadors i marge 1, Pesat Llarg (fins a 4, nota 9) entra però perd davant Mitjà Gran (fins a 5)
+    menu = build_menu(games, minuts=120, jugadors=5, complexitat="Qualsevol", marge_jugadors=1, max_jocs=1)
+    assert menu.plats["nom"].iloc[0] != "Pesat Llarg"
+
+
 def test_menu_falls_back_when_no_complexity_match(games):
     menu = build_menu(games, minuts=60, jugadors=2, complexitat="Pesat")
     assert not menu.plats.empty
@@ -163,6 +180,10 @@ def radio(at, text):
     return next(r for r in at.radio if text in r.label)
 
 
+def slider(at, text):
+    return next(s for s in at.slider if text in s.label)
+
+
 def test_page_default_collection():
     at = run()
     assert not at.error
@@ -173,7 +194,7 @@ def test_page_default_collection():
 def test_page_interactions():
     at = run()
     at.number_input[0].set_value(2).run()
-    at.slider[0].set_value(1.5).run()
+    slider(at, "Temps disponible").set_value(1.5).run()
     radio(at, "Complexitat").set_value("Lleuger").run()
     assert not at.exception
     assert int(at.metric[1].value.split()[0]) <= 90
@@ -186,6 +207,14 @@ def test_page_uploaded_collection_no_match():
     at = run({UPLOADED_COLLECTION_KEY: {"name": "meu.csv", "data": csv.encode()}})
     at.number_input[0].set_value(8).run()
     assert at.warning and "8 jugadors" in at.warning[0].value
+    # Pesat Llarg és fins a 4: amb 8 jugadors no hi entra ni amb el marge màxim
+    slider(at, "Marge de jugadors").set_value(4).run()
+    assert at.warning and "marge de 4" in at.warning[0].value
+    # amb 6 jugadors, sí (i temps perquè hi càpiga)
+    at.number_input[0].set_value(6).run()
+    slider(at, "Temps disponible").set_value(4.0).run()
+    assert not at.exception
+    assert any("fins a 4 jugadors" in w.value for w in at.warning)
 
 
 def test_prepare_dedups_same_game_with_other_name():

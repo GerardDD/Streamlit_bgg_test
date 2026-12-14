@@ -134,6 +134,10 @@ def _dedup(out: pd.DataFrame) -> pd.DataFrame:
 # Penalització per jocs jugats fa poc: (fins a quants dies, punts que es resten)
 PENALITZACIO_RECENTS = [(14, 2.0), (30, 1.0)]
 
+# Punts que es resten per cada jugador que sobra respecte al màxim del joc (marge de jugadors),
+# perquè els jocs que admeten tothom surtin abans
+PENALITZACIO_MARGE = 1.0
+
 
 def add_last_played(games: pd.DataFrame, plays: pd.DataFrame | None, avui=None) -> pd.DataFrame:
     """Afegeix `dies_sense_jugar` (dies des de l'última partida registrada; NaN si mai)."""
@@ -150,9 +154,12 @@ def add_last_played(games: pd.DataFrame, plays: pd.DataFrame | None, avui=None) 
     return out
 
 
-def _puntuacio(df: pd.DataFrame, prioritzar_nous: bool, evitar_recents: bool) -> pd.Series:
-    """Nota del joc (personal o de BGG) + bonus per jocs poc jugats − penalització si s'ha jugat fa poc."""
+def _puntuacio(df: pd.DataFrame, prioritzar_nous: bool, evitar_recents: bool, jugadors: int | None = None) -> pd.Series:
+    """Nota del joc (personal o de BGG) + bonus per jocs poc jugats − penalització si s'ha jugat fa poc
+    − penalització per cada jugador que sobra respecte al màxim del joc (marge de jugadors)."""
     s = df["nota"].astype(float).copy()
+    if jugadors is not None:
+        s -= PENALITZACIO_MARGE * (jugadors - df["max_jugadors"]).clip(lower=0)
     if prioritzar_nous:
         s += np.where(df["partides"] == 0, 1.5, np.where(df["partides"] <= 2, 0.5, 0.0))
     if evitar_recents and "dies_sense_jugar" in df.columns:
@@ -186,6 +193,7 @@ def build_menu(
     llavor: int | None = None,
     varietat: float = 1.0,
     evitar_recents: bool = False,
+    marge_jugadors: int = 0,
 ) -> Menu:
     """Construeix el menú de la sessió.
 
@@ -194,6 +202,8 @@ def build_menu(
     - `llavor`: None → sempre la millor proposta; un enter → proposta a l'atzar reproduïble,
       que afavoreix els jocs més ben valorats (`varietat` = temperatura: com més alta, més barreja).
     - `evitar_recents`: resta punts als jocs jugats fa poc (cal la columna de `add_last_played`).
+    - `marge_jugadors`: també accepta jocs amb un màxim fins a aquests jugadors per sota de
+      `jugadors` (p. ex. 12 jugadors i marge 2 → jocs de fins a 10). Surten menys afavorits i amb un avís.
     - `incloure`: jocs que han de sortir sí o sí al menú (encara que no encaixin amb els jugadors
       o el temps, amb un avís); la resta del menú s'omple amb el temps que quedi.
     """
@@ -209,14 +219,14 @@ def build_menu(
     pool = games[
         (
             (games["min_jugadors"] <= jugadors)
-            & (games["max_jugadors"] >= jugadors)
+            & (games["max_jugadors"] >= jugadors - max(0, marge_jugadors))
             & (games["minuts"] + minuts_preparacio <= minuts)
         )
         | forcat
     ]
     if excloure:
         pool = pool[~pool["nom"].isin(excloure) | pool["nom"].isin(incloure)]
-    pool = pool.assign(puntuacio=_puntuacio(pool, prioritzar_nous, evitar_recents))
+    pool = pool.assign(puntuacio=_puntuacio(pool, prioritzar_nous, evitar_recents, jugadors))
     candidats = len(pool)
 
     forcats = pool[pool["nom"].isin(incloure)].drop_duplicates("nom")
@@ -233,7 +243,8 @@ def build_menu(
         return Menu(pool.iloc[0:0].assign(plat=pd.Series(dtype=str)), minuts, minuts_preparacio, candidats, avisos)
 
     if pool.empty:
-        avisos.append(f"Cap joc de la col·lecció admet {jugadors} jugadors en {minuts} minuts.")
+        marge = f" (ni amb un marge de {marge_jugadors})" if marge_jugadors > 0 else ""
+        avisos.append(f"Cap joc de la col·lecció admet {jugadors} jugadors{marge} en {minuts} minuts.")
         return buit()
 
     # 1) Plat principal: dins la complexitat, preferint els que omplen bona part de la sessió.
@@ -298,6 +309,12 @@ def build_menu(
         durades.append(tria["minuts"])
         mecaniques.add(tria["mecanica"])
         restant -= tria["minuts"] + minuts_preparacio
+
+    for i in escollits:
+        g = pool.loc[i]
+        if g["max_jugadors"] < jugadors and g["nom"] not in incloure:
+            avisos.append(f"{g['nom']} és fins a {int(g['max_jugadors'])} jugadors i sou {jugadors}: "
+                          "caldrà fer equips o que algú vagi rotant.")
 
     if decreixent:
         return _menu_llarg_a_curt(pool, principal, escollits[1:], minuts, minuts_preparacio, candidats, avisos)

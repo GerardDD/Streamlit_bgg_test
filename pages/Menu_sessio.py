@@ -50,6 +50,12 @@ mode = st.radio("Com vols fer el menú?", [AUTOMATIC, A_MIDA], horizontal=True)
 col1, col2 = st.columns(2)
 with col1:
     jugadors = st.number_input("👥 Jugadors", min_value=1, max_value=20, value=4, step=1)
+    marge_jugadors = st.slider(
+        "↕️ Marge de jugadors", 0, 4, 0,
+        help="Accepta també jocs amb un màxim de fins a aquests jugadors menys. "
+             "Per exemple, amb 12 jugadors i marge 2 també surten jocs de fins a 10 "
+             "(fent equips o rotant). Els que admeten tothom tenen preferència.",
+    )
     hores = st.slider("⏱️ Temps disponible (hores)", min_value=0.5, max_value=8.0, value=3.0, step=0.25)
     inici = st.time_input("🕐 Hora d'inici", value=time(17, 0), step=900)
 with col2:
@@ -103,6 +109,7 @@ proposta = build_menu(
     incloure=incloure,
     llavor=st.session_state["menu_llavor"],
     evitar_recents=evitar_recents,
+    marge_jugadors=int(marge_jugadors),
 )
 
 # ------------------------------------------------------------------ menú a mida
@@ -194,7 +201,8 @@ for (_, plat), (de, a) in zip(menu.plats.iterrows(), hores_jocs):
 
 if mode == AUTOMATIC:
     st.caption(
-        f"{menu.candidats} jocs de la col·lecció encaixen amb {int(jugadors)} jugadors i el temps disponible. "
+        f"{menu.candidats} jocs de la col·lecció encaixen amb {int(jugadors)} jugadors"
+        f"{f' (marge de {int(marge_jugadors)})' if marge_jugadors else ''} i el temps disponible. "
         "Es trien a l'atzar afavorint els que teniu més ben valorats. "
         "La durada de cada joc és la de BGG; el temps previst hi suma l'explicació i preparació."
     )
